@@ -1,0 +1,14 @@
+.codex/
+.next/
+node_modules/
+dist/
+coverage/
+public/artifacts/
+*.tsbuildinfo
+.env
+.env*
+!.env.example
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
