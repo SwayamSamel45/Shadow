@@ -56,8 +56,8 @@ export function validateStartRunRequest(request: StartRunRequest) {
     errors.push("Target baseUrl must be a valid URL.");
   }
 
-  if (request.mode !== "guarded-adversarial") {
-    errors.push("Only guarded-adversarial mode is enabled in V1.");
+  if (request.mode !== "guarded-adversarial" && request.mode !== "code-red-guarded") {
+    errors.push("Only guarded-adversarial and code-red-guarded modes are enabled.");
   }
 
   if (parsedUrl && parsedUrl.protocol !== "https:" && !isLocalhostUrl(request.baseUrl)) {

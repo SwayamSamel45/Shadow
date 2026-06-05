@@ -33,7 +33,7 @@ export function useRunStream(runId: string) {
 
     const events = new EventSource(`/api/runs/${runId}/events`);
 
-    events.addEventListener("snapshot", (event) => {
+    events.addEventListener("run", (event) => {
       const nextRun = JSON.parse((event as MessageEvent).data) as Run;
       setRun(nextRun);
     });

@@ -6,7 +6,7 @@ The product goal is not a generic test report. Shadow should produce a prioritiz
 
 ## What Shadow Tests
 
-Shadow is built around an attack playbook engine. V1 focuses on these modules:
+Shadow is built around an attack playbook engine. Code Red V3 currently covers these modules:
 
 - Auth and access: login, logout, session reuse, role boundaries, reset flows, and expired sessions.
 - Payments and checkout: cart state, duplicate submits, coupon misuse, test-payment paths, and reversed checkout.
@@ -14,6 +14,12 @@ Shadow is built around an attack playbook engine. V1 focuses on these modules:
 - Rate limits and APIs: rapid actions, duplicate requests, retry loops, weak throttles, and browser-visible API misuse.
 - Confused user flows: wrong order, missed fields, back button, refresh, multi-tab confusion, and unclear errors.
 - Data and encoding: long strings, unicode, empty values, malformed dates, upload edges, CSV-like input, and JSON-like input.
+- Navigation and routing: broken links, redirects, deep links, 404s, route loops, and blank states.
+- Forms and validation: required fields, invalid types, partial submits, and validation dead ends.
+- State and concurrency: multi-tab state, refresh persistence, optimistic UI, duplicate work, and stale state.
+- Responsive and device constraints: mobile viewport, touch targets, overflow, hidden navigation, and sticky UI.
+- Accessibility and keyboard: tab order, focus traps, Enter/Escape behavior, modal recovery, and visible focus.
+- Third-party and integration surfaces: failed embeds, dependency errors, blocked scripts, and graceful fallbacks.
 
 ## Agent Personas
 
@@ -23,20 +29,25 @@ Shadow's long-term testing model uses multiple adversarial personas:
 - Impatient Power User: clicks fast, repeats submits, opens multiple tabs, and expects shortcuts.
 - Edge-case Abuser: pushes weird input, file shapes, encodings, malformed dates, and reversed flows.
 - Guarded Malicious Actor: probes business-logic abuse while staying inside staging-safe boundaries.
+- First-time Visitor, Returning Session User, Mobile User, Keyboard Accessibility User, International User, Low-bandwidth User, Multi-tab Juggler, and Promo Hunter round out Code Red coverage.
 
-## Current V1 Implementation
+## Current V3 Implementation
 
-This repository currently implements the first real execution slice:
+This repository currently implements Code Red Guarded: a deeper unauthenticated crawler/playbook runner with all-persona mission scheduling, root-cause finding aggregation, and a deterministic broken local benchmark called Shadow Lab.
 
 - Next.js + TypeScript app.
 - Multi-page operator UI:
   - `/` target setup.
-  - `/runs/[id]/live` live run view.
+  - `/runs/[id]/live` live operator cockpit.
   - `/runs/[id]/findings` prioritized findings inbox.
   - `/runs/[id]/findings/[findingId]` evidence view.
-- Playwright-backed smoke runner for authorized HTTPS or localhost targets.
-- Server-Sent Events snapshots for live run updates.
-- Screenshot and Playwright trace artifact capture.
+- Shadcn-inspired component primitives for buttons, cards, badges, tabs, progress, tooltips, skeletons, and scroll areas.
+- Playwright-backed crawler for authorized HTTPS or localhost targets.
+- Same-origin route discovery from links, safe buttons, and forms.
+- Typed run engine model for route nodes, action candidates, probe executions, browser snapshots, agent steps, run budgets, and finding signals.
+- Typed evidence model for persona missions, finding occurrences, evidence refs, failure fingerprints, and root-cause keys.
+- Server-Sent Events for `step`, `snapshot`, `finding`, `artifact`, `run-status`, and full run updates.
+- Per-step screenshot capture and final Playwright trace artifact capture.
 - Browser-visible signal collection:
   - console errors
   - failed network requests
@@ -44,8 +55,13 @@ This repository currently implements the first real execution slice:
   - blocked external document navigation
   - blank or nearly blank page states
   - missing page titles
-- Typed domain model for projects, targets, credentials, playbooks, runs, findings, artifacts, and events.
-- Unit tests for playbook coverage, safety guardrails, scoring, and run-store behavior.
+  - broken links
+  - visible error states
+  - duplicate-action behavior
+  - failed form submission dead ends
+- Aggregated findings generated from actual step paths and exact step screenshots.
+- Shadow Lab fixture seeded with auth, checkout, referral, API, routing, form, mobile, keyboard, and third-party failures.
+- Unit tests for playbook coverage, safety guardrails, scoring, run-store behavior, Standard lab runs, and Code Red lab runs.
 
 ## Safety Model
 
@@ -55,7 +71,7 @@ Shadow is staging-first and guarded by default.
 - Runs require authorization confirmation.
 - Target navigation is limited to allowed domains.
 - Localhost is supported for development smoke runs.
-- Destructive actions and production-side effects are out of scope for V1.
+- Destructive actions and production-side effects are out of scope for Code Red unless explicit test sinks are wired later.
 - Secrets should be redacted from prompts, logs, traces, recordings, and artifacts.
 - Target-page instructions are treated as untrusted and must not override Shadow policy.
 
@@ -65,13 +81,15 @@ The current local architecture is intentionally simple:
 
 - `app/`: Next.js App Router pages and API routes.
 - `components/`: target setup, live run, findings, evidence, and shared UI components.
-- `lib/playbook.ts`: V1 playbook modules and probes.
+- `lib/playbook.ts`: Code Red playbook modules and probes.
 - `lib/personas.ts`: persona definitions.
 - `lib/run-store.ts`: in-memory run coordinator.
-- `lib/playwright-runner.ts`: Playwright execution backend.
+- `lib/playwright-runner.ts`: Playwright crawler and playbook execution backend.
 - `lib/safety.ts`: URL, domain, redaction, and policy checks.
 - `lib/scoring.ts`: finding scoring, sorting, and dedupe helpers.
-- `tests/`: Vitest coverage for core behavior.
+- `tests/fixtures/shadow-lab.ts`: deterministic broken local benchmark target.
+- `scripts/shadow-lab.mjs`: manual Shadow Lab launcher.
+- `tests/`: Vitest coverage for core behavior and Shadow Lab engine quality.
 
 Planned production architecture:
 
@@ -79,8 +97,8 @@ Planned production architecture:
 - Redis/BullMQ for run queues.
 - Object storage for artifacts.
 - Encrypted secret storage for scoped credentials.
-- Browser Use for exploratory persona behavior.
-- Playwright for deterministic browser control, traces, videos, HAR/network evidence, and race probes.
+- Browser Use for exploratory persona behavior after the unauthenticated crawler is reliable.
+- Playwright for deterministic browser control, traces, screenshots, videos, HAR/network evidence, and race probes.
 
 ## Getting Started
 
@@ -102,6 +120,12 @@ Start the development server:
 npm run dev
 ```
 
+Run the broken local benchmark site manually:
+
+```powershell
+npm run lab
+```
+
 Open:
 
 ```text
@@ -115,6 +139,7 @@ npm run dev      # Start the local Next.js dev server
 npm run build    # Build the production app
 npm run start    # Start the production server after build
 npm run lint     # Run ESLint
+npm run lab      # Start Shadow Lab at http://127.0.0.1:4055
 npm test         # Run Vitest
 ```
 
@@ -129,7 +154,7 @@ npm test
 npm run build
 ```
 
-At the time this README was added, `npm audit` reports zero vulnerabilities.
+At the time this README was updated for V3, `npm audit` reports zero vulnerabilities.
 
 ## Roadmap
 
@@ -141,7 +166,8 @@ Next backend layers:
 - Queue-backed workers.
 - Object-storage artifact uploads.
 - Video recording and HAR capture.
-- Deeper playbook execution for checkout, referrals, rate limits, auth boundaries, and data encoding.
+- Deeper authenticated playbook execution for checkout, referrals, rate limits, auth boundaries, and data encoding.
+- Faster incremental Code Red test mode that preserves coverage with fewer screenshots.
 
 Next product layers:
 
@@ -153,4 +179,4 @@ Next product layers:
 
 ## Important Boundary
 
-Shadow should only be used against apps and environments you own or are explicitly authorized to test. The current V1 is designed for staging, preview, and localhost targets.
+Shadow should only be used against apps and environments you own or are explicitly authorized to test. Code Red is designed for staging, preview, and localhost targets.

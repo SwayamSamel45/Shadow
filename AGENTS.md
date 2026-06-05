@@ -14,12 +14,27 @@ Shadow is a hosted SaaS for staging web apps. A user gives Shadow a URL plus sco
 - V1 should prove the attack playbook engine before broad persona expansion.
 - Destructive actions and real-world external side effects are out of scope unless explicitly routed to test sinks.
 
+## V2 Engine Direction
+
+- The current priority is an unauthenticated thorough crawler/playbook engine before credential vault and Browser Use expansion.
+- Default local runs should be slower and more deliberate than a smoke test: discover same-origin routes, inspect safe links/buttons/forms, execute module passes, capture per-step screenshots, and convert real browser actions into findings.
+- Live feedback should show what the browser is doing now: current URL, persona, playbook module, action label, latest screenshot, step timeline, and findings as they appear.
+- Video streaming remains a later upgrade. V2 uses step-by-step screenshots plus final Playwright trace artifacts for evidence.
+
+## V3 Code Red Direction
+
+- Code Red Guarded is the deeper staging-safe run profile.
+- Code Red runs all selected personas at least once and executes every selected module probe through persona missions.
+- Findings are aggregated by root-cause key, not emitted as repeated duplicate rows.
+- Every user-facing finding must have concrete observed evidence and should prefer the exact step screenshot for the primary occurrence.
+- Shadow Lab is the deterministic broken local website used to benchmark Standard and Code Red engine behavior.
+
 ## Stack Decisions
 
 - App stack: Next.js + TypeScript.
 - Worker/browser strategy: Browser Use agent for exploratory persona behavior, Playwright for deterministic auth setup, videos, traces, HAR/network evidence, duplicate-submit probes, and race probes.
 - Storage target: Postgres for product data, Redis/BullMQ for run queues, object storage for artifacts, encrypted secret storage for credentials.
-- Current implementation has a real Playwright-backed local smoke runner with live run events, screenshot/trace artifacts, and a multi-page UI.
+- Current implementation has Standard and Code Red run profiles, a Playwright-backed local crawler, typed persona missions, root-cause finding aggregation, per-step screenshot artifacts, final trace artifacts, and a multi-page cockpit UI.
 - Dependency note: an initial npm audit reported a critical Vitest/Vite dev-tooling advisory and a moderate nested Next/PostCSS advisory. Vitest was upgraded to 4.1.8 and PostCSS is forced to a patched 8.x release via npm overrides; npm audit should remain clean after install.
 
 ## Core Domain Objects
@@ -42,6 +57,14 @@ Shadow is a hosted SaaS for staging web apps. A user gives Shadow a URL plus sco
 - Impatient power user: rapid clicks, shortcuts, duplicate submissions, multi-tab workflows.
 - Edge-case abuser: malformed input, unicode, long strings, bad dates, upload/file limits, backwards flow.
 - Guarded malicious actor: auth/session abuse, rate-limit hints, referral/coupon misuse, workflow bypass, without destructive actions.
+- First-time visitor: onboarding, nav discovery, empty states, and first-run orientation.
+- Returning session user: stale local state, old tabs, interrupted sessions, and partial forms.
+- Mobile user: narrow viewport, touch target, hidden nav, and sticky overlay failures.
+- Keyboard accessibility user: tab order, focus traps, Escape/Enter behavior, and focus recovery.
+- International user: non-US formats, unicode, long names, and locale assumptions.
+- Low-bandwidth user: loading, retry, dependency, skeleton, and incomplete-state failures.
+- Multi-tab juggler: cross-tab state drift, optimistic UI, duplicate actions, and refresh pressure.
+- Promo hunter: coupons, rewards, referrals, incentive timing, and stacking behavior.
 
 ## Attack Playbook Modules
 
@@ -51,6 +74,12 @@ Shadow is a hosted SaaS for staging web apps. A user gives Shadow a URL plus sco
 - Rate limits and APIs: rapid actions, duplicate requests, retry loops, weak throttles, visible API misuse from browser flows.
 - Confused user flows: wrong order, missed fields, back button, refresh, multi-tab confusion, unclear errors.
 - Data and encoding: long strings, unicode, empty/null-ish values, malformed dates, file/upload edge cases, CSV/JSON-ish payloads.
+- Navigation and routing: broken links, redirects, deep links, 404s, route loops, and blank states.
+- Forms and validation: required fields, invalid types, partial submits, and validation dead ends.
+- State and concurrency: multi-tab state, refresh persistence, optimistic UI, duplicate work, and stale state.
+- Responsive and device constraints: mobile viewport, touch targets, overflow, hidden nav, and sticky UI collisions.
+- Accessibility and keyboard: tab order, focus traps, Enter/Escape behavior, modal recovery, and visible focus.
+- Third-party and integration surfaces: failed embeds, dependency errors, blocked scripts, and graceful fallbacks.
 
 ## Safety Boundaries
 
@@ -73,10 +102,12 @@ Shadow is a hosted SaaS for staging web apps. A user gives Shadow a URL plus sco
 ## Current Implementation Status
 
 - Project scaffold: Next.js + TypeScript app.
-- Domain model: typed playbooks, personas, run summaries, findings, events, artifacts.
-- API scaffold: `POST /api/runs`, `GET /api/runs/:id`, `GET /api/runs/:id/events` with Server-Sent Events snapshots.
-- UI scaffold: target setup page, live run page, findings page, and evidence page.
-- Engine status: Playwright can open authorized HTTPS or localhost targets, capture screenshot and trace artifacts, collect browser-visible console/network/page signals, and emit live run events. Browser Use, deeper persona actions, queue workers, persistent storage, credentials, and object-storage artifact upload remain implementation targets.
+- Domain model: typed playbooks, 12 personas, run summaries, root-cause findings, occurrences, evidence refs, events, artifacts, route nodes, action candidates, probe executions, persona missions, browser snapshots, agent steps, budgets, and finding signals.
+- API scaffold: `POST /api/runs`, `GET /api/runs/:id`, `GET /api/runs/:id/events` with Server-Sent Events for `step`, `snapshot`, `finding`, `artifact`, `run-status`, and full `run` snapshots.
+- UI scaffold: target setup page, live operator cockpit, findings page, evidence page, and shadcn-inspired component primitives.
+- Engine status: Playwright can open authorized HTTPS or localhost targets, crawl same-origin links, inspect buttons/forms, run Standard or Code Red persona missions, capture per-step screenshots and a final trace, collect console/network/page/action signals, aggregate findings by root cause, and generate repro paths from actual steps.
+- Test status: Shadow Lab is a reusable deterministic broken site with seeded auth, checkout, referral, API, routing, form, mobile, keyboard, and third-party failures. Standard and Code Red tests assert seeded failures, all-persona execution, all-probe execution, aggregation, and screenshot evidence.
+- Still pending: Browser Use persona orchestration, credential vault/authenticated login recipes, queue workers, persistent storage, object-storage artifact upload, HAR capture, and full video recording.
 
 ## Update Rules
 

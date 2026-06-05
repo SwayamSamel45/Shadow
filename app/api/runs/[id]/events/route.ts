@@ -9,7 +9,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 
   const stream = new ReadableStream({
     start(controller) {
-      const sendSnapshot = () => {
+      let sentStreamEvents = 0;
+
+      const sendEvents = () => {
         const run = getRun(id);
 
         if (!run) {
@@ -18,7 +20,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
           return;
         }
 
-        controller.enqueue(encoder.encode(`event: snapshot\ndata: ${JSON.stringify(run)}\n\n`));
+        for (const event of run.streamEvents.slice(sentStreamEvents)) {
+          controller.enqueue(encoder.encode(`event: ${event.type}\ndata: ${JSON.stringify(event.payload)}\n\n`));
+        }
+        sentStreamEvents = run.streamEvents.length;
+
+        controller.enqueue(encoder.encode(`event: run\ndata: ${JSON.stringify(run)}\n\n`));
 
         if (isTerminalRun(run)) {
           clearInterval(interval);
@@ -26,8 +33,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
         }
       };
 
-      const interval = setInterval(sendSnapshot, 800);
-      sendSnapshot();
+      const interval = setInterval(sendEvents, 650);
+      sendEvents();
 
       request.signal.addEventListener("abort", () => {
         clearInterval(interval);

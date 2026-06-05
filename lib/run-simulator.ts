@@ -231,6 +231,7 @@ const events: RunEvent[] = [
 export function buildSeedRun(): Run {
   return {
     id: "run_shadow_v1_seed",
+    profile: "standard",
     project: {
       id: "project_shadow_demo",
       name: "Shadow Demo Store"
@@ -277,6 +278,30 @@ export function buildSeedRun(): Run {
     findings,
     events,
     artifacts,
+    budget: {
+      maxDurationMs: 8 * 60 * 1000,
+      maxPages: 40,
+      maxActions: 300,
+      maxModulePasses: 6,
+      maxRouteDepth: 2,
+      maxBrowserContexts: 1,
+      maxTabs: 1
+    },
+    crawlGraph: [],
+    actionCandidates: [],
+    probeExecutions: [],
+    personaMissions: [],
+    steps: [],
+    snapshots: [],
+    findingSignals: [],
+    streamEvents: [],
+    progress: {
+      pagesVisited: 1,
+      actionsRun: 0,
+      modulesCompleted: 0,
+      totalModules: v1Playbook.modules.length,
+      percent: 12
+    },
     severitySummary: summarizeSeverity(findings),
     startedAt: new Date("2026-06-04T10:42:00+05:30").toISOString(),
     status: "running"

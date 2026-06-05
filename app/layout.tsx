@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { Fira_Code, Fira_Sans } from "next/font/google";
+import { Fira_Code, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 
-const firaSans = Fira_Sans({
+const plusJakarta = Plus_Jakarta_Sans({
   subsets: ["latin"],
   weight: ["300", "400", "500", "600", "700"],
   variable: "--font-sans"
@@ -26,7 +26,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className={`${firaSans.variable} ${firaCode.variable}`}>{children}</body>
+      <body className={`${plusJakarta.variable} ${firaCode.variable}`}>{children}</body>
     </html>
   );
 }

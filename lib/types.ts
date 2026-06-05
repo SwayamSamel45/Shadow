@@ -1,13 +1,32 @@
 export type Severity = "critical" | "high" | "medium" | "low";
 export type Confidence = "confirmed" | "likely" | "needs-review";
-export type PersonaId = "confused-user" | "impatient-power-user" | "edge-case-abuser" | "guarded-malicious-actor";
+export type RunProfile = "standard" | "code-red-guarded";
+export type PersonaId =
+  | "confused-user"
+  | "impatient-power-user"
+  | "edge-case-abuser"
+  | "guarded-malicious-actor"
+  | "first-time-visitor"
+  | "returning-session-user"
+  | "mobile-user"
+  | "keyboard-accessibility-user"
+  | "international-user"
+  | "low-bandwidth-user"
+  | "multi-tab-juggler"
+  | "promo-hunter";
 export type PlaybookModuleId =
   | "auth-access"
   | "payments-checkout"
   | "referrals-incentives"
   | "rate-limits-apis"
   | "confused-user-flows"
-  | "data-encoding";
+  | "data-encoding"
+  | "navigation-routing"
+  | "forms-validation"
+  | "state-concurrency"
+  | "responsive-device"
+  | "accessibility-keyboard"
+  | "third-party-integrations";
 
 export type WorkflowStageId =
   | "target-setup"
@@ -19,6 +38,9 @@ export type WorkflowStageId =
 
 export type StageStatus = "complete" | "running" | "blocked" | "queued";
 export type AuthMode = "none" | "credential-vault";
+export type ActionKind = "navigate" | "click" | "form" | "input" | "wait" | "probe";
+export type StepStatus = "queued" | "running" | "complete" | "failed" | "skipped";
+export type StreamEventType = "run-status" | "step" | "snapshot" | "finding" | "artifact" | "event";
 
 export type Project = {
   id: string;
@@ -59,7 +81,7 @@ export type Persona = {
   name: string;
   summary: string;
   operatingStyle: string;
-  color: "cyan" | "green" | "amber" | "red";
+  color: "cyan" | "green" | "amber" | "red" | "blue" | "violet" | "slate" | "pink" | "lime" | "orange" | "teal" | "indigo";
 };
 
 export type PlaybookProbe = {
@@ -110,6 +132,14 @@ export type Finding = {
   artifacts: Artifact[];
   tags: string[];
   dedupeKey: string;
+  rootCauseKey?: string;
+  primarySnapshotId?: string;
+  evidenceRefs?: EvidenceRef[];
+  occurrences?: FindingOccurrence[];
+  affectedUrls?: string[];
+  involvedPersonas?: PersonaId[];
+  involvedModules?: PlaybookModuleId[];
+  rawSignalCount?: number;
   suggestedFix: string;
 };
 
@@ -122,6 +152,163 @@ export type WorkflowStage = {
   artifactCount: number;
   findingCount: number;
   blocker?: string;
+};
+
+export type RunBudget = {
+  maxDurationMs: number;
+  maxPages: number;
+  maxActions: number;
+  maxModulePasses: number;
+  maxRouteDepth: number;
+  maxBrowserContexts: number;
+  maxTabs: number;
+};
+
+export type RouteNode = {
+  id: string;
+  url: string;
+  title: string;
+  status?: number;
+  depth: number;
+  visitedAt?: string;
+  linkCount: number;
+  formCount: number;
+  inputCount: number;
+  actionCount: number;
+};
+
+export type ActionCandidate = {
+  id: string;
+  routeId: string;
+  kind: ActionKind;
+  label: string;
+  selector?: string;
+  href?: string;
+  moduleId?: PlaybookModuleId;
+  safe: boolean;
+};
+
+export type RunFindingSignal = {
+  id: string;
+  stepId?: string;
+  snapshotId?: string;
+  moduleId: PlaybookModuleId;
+  personaId: PersonaId;
+  title: string;
+  detail: string;
+  severity: Severity;
+  evidence: string[];
+  dedupeKey: string;
+  rootCauseKey?: string;
+  evidenceRefs?: EvidenceRef[];
+  createdAt: string;
+};
+
+export type EvidenceRef = {
+  id: string;
+  kind: "screenshot" | "trace" | "console" | "network" | "dom" | "action";
+  artifactId?: string;
+  snapshotId?: string;
+  stepId?: string;
+  url: string;
+  label: string;
+  detail: string;
+};
+
+export type FindingOccurrence = {
+  id: string;
+  stepId?: string;
+  snapshotId?: string;
+  personaId: PersonaId;
+  moduleId: PlaybookModuleId;
+  actionLabel: string;
+  url: string;
+  evidence: string[];
+  evidenceRefs: EvidenceRef[];
+  createdAt: string;
+};
+
+export type FailureFingerprint = {
+  rootCauseKey: string;
+  failureClass: string;
+  normalizedRoute: string;
+  signature: string;
+  actionCategory: ActionKind;
+};
+
+export type BrowserSnapshot = {
+  id: string;
+  stepId?: string;
+  url: string;
+  title: string;
+  imageUrl: string;
+  artifactId?: string;
+  actionLabel: string;
+  personaId: PersonaId;
+  moduleId: PlaybookModuleId;
+  highlight?: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  };
+  createdAt: string;
+};
+
+export type AgentStep = {
+  id: string;
+  index: number;
+  personaId: PersonaId;
+  moduleId: PlaybookModuleId;
+  probeId?: string;
+  actionKind: ActionKind;
+  label: string;
+  url: string;
+  status: StepStatus;
+  startedAt: string;
+  completedAt?: string;
+  snapshotId?: string;
+  signalIds: string[];
+};
+
+export type ProbeExecution = {
+  id: string;
+  moduleId: PlaybookModuleId;
+  personaId: PersonaId;
+  probeId: string;
+  status: StepStatus;
+  startedAt: string;
+  completedAt?: string;
+  stepIds: string[];
+  findingSignalIds: string[];
+};
+
+export type PersonaMission = {
+  id: string;
+  personaId: PersonaId;
+  moduleId: PlaybookModuleId;
+  probeId: string;
+  label: string;
+  status: StepStatus;
+  startedAt?: string;
+  completedAt?: string;
+  stepIds: string[];
+  findingIds: string[];
+};
+
+export type RunProgress = {
+  pagesVisited: number;
+  actionsRun: number;
+  modulesCompleted: number;
+  totalModules: number;
+  percent: number;
+};
+
+export type RunStreamEvent = {
+  id: string;
+  type: StreamEventType;
+  createdAt: string;
+  payload: unknown;
 };
 
 export type PersonaRun = {
@@ -146,6 +333,7 @@ export type SeveritySummary = Record<Severity, number>;
 
 export type Run = {
   id: string;
+  profile: RunProfile;
   project: Project;
   target: Target;
   credentialSet: CredentialSet;
@@ -157,6 +345,18 @@ export type Run = {
   findings: Finding[];
   events: RunEvent[];
   artifacts: Artifact[];
+  budget?: RunBudget;
+  crawlGraph: RouteNode[];
+  actionCandidates: ActionCandidate[];
+  probeExecutions: ProbeExecution[];
+  personaMissions: PersonaMission[];
+  steps: AgentStep[];
+  snapshots: BrowserSnapshot[];
+  findingSignals: RunFindingSignal[];
+  streamEvents: RunStreamEvent[];
+  currentStep?: AgentStep;
+  currentSnapshot?: BrowserSnapshot;
+  progress: RunProgress;
   severitySummary: SeveritySummary;
   startedAt: string;
   completedAt?: string;
@@ -171,7 +371,8 @@ export type StartRunRequest = {
   authMode?: AuthMode;
   stagingConfirmed?: boolean;
   authorizationConfirmed?: boolean;
-  mode: "guarded-adversarial";
+  mode: "guarded-adversarial" | "code-red-guarded";
+  runProfile?: RunProfile;
   personas: PersonaId[];
   playbookModules: PlaybookModuleId[];
   maxDurationMinutes: number;

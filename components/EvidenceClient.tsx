@@ -2,9 +2,11 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { AlertTriangle, ArrowLeft, ExternalLink, FileArchive, Image as ImageIcon, TerminalSquare } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ExternalLink, FileArchive, Image as ImageIcon, Layers3, TerminalSquare } from "lucide-react";
 import { AppHeader } from "./AppHeader";
 import { useRunStream } from "./useRunStream";
+import { getPersonaName } from "@/lib/personas";
+import { getPlaybookModule } from "@/lib/playbook";
 
 export function EvidenceClient({ runId, findingId }: { runId: string; findingId: string }) {
   const { run, error } = useRunStream(runId);
@@ -45,7 +47,12 @@ export function EvidenceClient({ runId, findingId }: { runId: string; findingId:
     );
   }
 
-  const screenshot = finding.artifacts.find((artifact) => artifact.type === "screenshot");
+  const primarySnapshot =
+    run.snapshots.find((snapshot) => snapshot.id === finding.primarySnapshotId) ??
+    run.snapshots.find((snapshot) => snapshot.id === finding.occurrences?.find((occurrence) => occurrence.snapshotId)?.snapshotId);
+  const screenshot = primarySnapshot
+    ? finding.artifacts.find((artifact) => artifact.id === primarySnapshot.artifactId) ?? finding.artifacts.find((artifact) => artifact.url === primarySnapshot.imageUrl)
+    : finding.artifacts.find((artifact) => artifact.type === "screenshot");
 
   return (
     <main className="app-shell evidence-page">
@@ -60,6 +67,11 @@ export function EvidenceClient({ runId, findingId }: { runId: string; findingId:
           <span className={`severity ${finding.severity}`}>{finding.severity}</span>
           <h2>{finding.title}</h2>
           <p>{finding.impact}</p>
+          <div className="evidence-stat-row">
+            <span>{finding.occurrences?.length ?? 1} occurrence{(finding.occurrences?.length ?? 1) === 1 ? "" : "s"}</span>
+            <span>{finding.affectedUrls?.length ?? 1} affected URL{(finding.affectedUrls?.length ?? 1) === 1 ? "" : "s"}</span>
+            <span>{finding.rawSignalCount ?? finding.evidence.length} raw signal{(finding.rawSignalCount ?? finding.evidence.length) === 1 ? "" : "s"}</span>
+          </div>
 
           {screenshot ? (
             <div className="evidence-screenshot">
@@ -71,6 +83,24 @@ export function EvidenceClient({ runId, findingId }: { runId: string; findingId:
         </article>
 
         <aside className="evidence-details">
+          <section>
+            <h3>
+              <Layers3 size={16} />
+              Occurrences
+            </h3>
+            <ul className="occurrence-list">
+              {(finding.occurrences ?? []).map((occurrence) => (
+                <li key={occurrence.id}>
+                  <strong>{occurrence.actionLabel}</strong>
+                  <span>
+                    {getPersonaName(occurrence.personaId)} / {getPlaybookModule(occurrence.moduleId)?.shortName ?? occurrence.moduleId}
+                  </span>
+                  <code>{occurrence.url}</code>
+                </li>
+              ))}
+            </ul>
+          </section>
+
           <section>
             <h3>Repro steps</h3>
             <ol className="repro-list">

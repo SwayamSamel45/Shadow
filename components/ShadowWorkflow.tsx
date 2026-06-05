@@ -45,7 +45,13 @@ const moduleIcons: Record<PlaybookModule["id"], React.ComponentType<{ size?: num
   "referrals-incentives": Sparkles,
   "rate-limits-apis": Gauge,
   "confused-user-flows": UsersRound,
-  "data-encoding": Code2
+  "data-encoding": Code2,
+  "navigation-routing": Workflow,
+  "forms-validation": ClipboardList,
+  "state-concurrency": RefreshCw,
+  "responsive-device": Eye,
+  "accessibility-keyboard": TerminalSquare,
+  "third-party-integrations": Archive
 };
 
 const severityLabels: Record<Severity, string> = {

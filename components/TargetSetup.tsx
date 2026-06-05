@@ -2,11 +2,11 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Bot, CheckCircle2, ClipboardList, Globe2, KeyRound, Lock, Play, Radar, ShieldCheck } from "lucide-react";
+import { Bot, CheckCircle2, ClipboardList, Flame, Globe2, KeyRound, Lock, Play, Radar, ShieldCheck } from "lucide-react";
 import { AppHeader } from "./AppHeader";
 import { personas } from "@/lib/personas";
 import { playbookModules } from "@/lib/playbook";
-import type { AuthMode, PlaybookModuleId, StartRunRequest } from "@/lib/types";
+import type { AuthMode, PlaybookModuleId, RunProfile, StartRunRequest } from "@/lib/types";
 
 function getDomain(value: string) {
   try {
@@ -28,6 +28,7 @@ export function TargetSetup() {
   const router = useRouter();
   const [targetUrl, setTargetUrl] = useState("");
   const [authMode] = useState<AuthMode>("none");
+  const [runProfile, setRunProfile] = useState<RunProfile>("code-red-guarded");
   const [selectedModules, setSelectedModules] = useState<PlaybookModuleId[]>(playbookModules.map((module) => module.id));
   const [stagingConfirmed, setStagingConfirmed] = useState(false);
   const [authorizationConfirmed, setAuthorizationConfirmed] = useState(false);
@@ -49,11 +50,12 @@ export function TargetSetup() {
       authMode,
       stagingConfirmed,
       authorizationConfirmed,
-      mode: "guarded-adversarial",
+      mode: runProfile === "code-red-guarded" ? "code-red-guarded" : "guarded-adversarial",
+      runProfile,
       personas: personas.map((persona) => persona.id),
       playbookModules: selectedModules,
-      maxDurationMinutes: 10,
-      maxSteps: 250
+      maxDurationMinutes: runProfile === "code-red-guarded" ? 15 : 8,
+      maxSteps: runProfile === "code-red-guarded" ? 700 : 250
     };
 
     try {
@@ -105,8 +107,8 @@ export function TargetSetup() {
             </p>
             <h2 id="setup-title">Enter the staging URL Shadow should test.</h2>
             <p>
-              This first live runner opens the site in Playwright, streams backend events, captures evidence, and creates
-              browser-visible findings. Deeper persona actions come after this loop is stable.
+              Shadow opens the site in Playwright, streams backend events, captures step evidence, and groups real
+              browser-visible failures into a root-cause inbox.
             </p>
 
             <label className="url-label" htmlFor="target-url">
@@ -137,6 +139,33 @@ export function TargetSetup() {
         </div>
 
         <div className="setup-options" aria-label="Run setup options">
+          <article className="option-panel wide">
+            <h3>
+              <Flame size={18} />
+              Run profile
+            </h3>
+            <div className="profile-picker" role="tablist" aria-label="Run profile">
+              <button
+                className={`profile-card ${runProfile === "standard" ? "selected" : ""}`}
+                type="button"
+                onClick={() => setRunProfile("standard")}
+              >
+                <span>Standard</span>
+                <strong>Fast guarded crawl</strong>
+                <small>Smaller budget for quick checks.</small>
+              </button>
+              <button
+                className={`profile-card ${runProfile === "code-red-guarded" ? "selected" : ""}`}
+                type="button"
+                onClick={() => setRunProfile("code-red-guarded")}
+              >
+                <span>Code Red</span>
+                <strong>All personas, all probes</strong>
+                <small>Deep staging-safe adversarial run.</small>
+              </button>
+            </div>
+          </article>
+
           <article className="option-panel">
             <h3>
               <ShieldCheck size={18} />
@@ -168,8 +197,8 @@ export function TargetSetup() {
             <div className="auth-choice active">
               <Lock size={16} />
               <span>
-                <strong>No-auth smoke run</strong>
-                Credential vault support is the next backend slice.
+                <strong>No-auth guarded run</strong>
+                Credential vault support is still a later backend slice.
               </span>
             </div>
           </article>
@@ -177,7 +206,7 @@ export function TargetSetup() {
           <article className="option-panel wide">
             <h3>
               <ClipboardList size={18} />
-              V1 playbook modules
+              V3 playbook modules
             </h3>
             <div className="playbook-picker">
               {playbookModules.map((module) => (

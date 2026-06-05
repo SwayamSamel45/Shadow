@@ -3,11 +3,20 @@ import { personas as allPersonas } from "./personas";
 import { playbookModules, v1Playbook } from "./playbook";
 import { summarizeSeverity } from "./scoring";
 import type {
+  ActionCandidate,
+  AgentStep,
   Artifact,
+  BrowserSnapshot,
   Finding,
+  PersonaMission,
   PersonaRun,
+  ProbeExecution,
   Run,
   RunEvent,
+  RunFindingSignal,
+  RunProgress,
+  RunStreamEvent,
+  RunProfile,
   StageStatus,
   StartRunRequest,
   WorkflowStage,
@@ -37,7 +46,7 @@ export function createRun(request: StartRunRequest, options: { execute?: boolean
   runs.set(run.id, run);
 
   if (options.execute !== false) {
-    void import("./playwright-runner").then(({ runPlaywrightSmoke }) => runPlaywrightSmoke(run.id, request)).catch((error: unknown) => {
+    void import("./playwright-runner").then(({ runPlaywrightCrawler }) => runPlaywrightCrawler(run.id, request)).catch((error: unknown) => {
       const message = error instanceof Error ? error.message : "Unknown runner failure";
       addRunEvent(run.id, {
         stageId: "agent-swarm",
@@ -63,12 +72,16 @@ export function addRunEvent(
   runId: string,
   input: Omit<RunEvent, "id" | "timestamp">
 ) {
+  const timestamp = new Date().toISOString();
+  const event: RunEvent = {
+    id: `event_${randomUUID()}`,
+    timestamp,
+    ...input
+  };
+
   updateRun(runId, (run) => {
-    run.events.push({
-      id: `event_${randomUUID()}`,
-      timestamp: new Date().toISOString(),
-      ...input
-    });
+    run.events.push(event);
+    pushStreamEvent(run, "event", event);
   });
 }
 
@@ -85,6 +98,7 @@ export function addArtifact(runId: string, artifact: Omit<Artifact, "id" | "crea
     if (stage) {
       stage.artifactCount = run.artifacts.filter((item) => item.producedBy === stage.id).length;
     }
+    pushStreamEvent(run, "artifact", artifactWithId);
   });
 
   return artifactWithId;
@@ -104,6 +118,104 @@ export function addFinding(runId: string, finding: Finding) {
     if (findingsStage) {
       findingsStage.findingCount = run.findings.length;
     }
+    pushStreamEvent(run, "finding", finding);
+  });
+}
+
+export function updatePersonaMission(runId: string, missionId: string, patch: Partial<PersonaMission>) {
+  updateRun(runId, (run) => {
+    const mission = run.personaMissions.find((item) => item.id === missionId);
+    if (mission) {
+      Object.assign(mission, patch);
+    }
+  });
+}
+
+export function addRouteNode(runId: string, routeNode: Run["crawlGraph"][number]) {
+  updateRun(runId, (run) => {
+    const existing = run.crawlGraph.findIndex((node) => node.url === routeNode.url);
+    if (existing >= 0) {
+      run.crawlGraph[existing] = routeNode;
+    } else {
+      run.crawlGraph.push(routeNode);
+    }
+    updateProgress(run);
+  });
+}
+
+export function addActionCandidates(runId: string, candidates: ActionCandidate[]) {
+  updateRun(runId, (run) => {
+    const known = new Set(run.actionCandidates.map((candidate) => candidate.id));
+    for (const candidate of candidates) {
+      if (!known.has(candidate.id)) {
+        run.actionCandidates.push(candidate);
+      }
+    }
+  });
+}
+
+export function addProbeExecution(runId: string, probeExecution: ProbeExecution) {
+  updateRun(runId, (run) => {
+    run.probeExecutions.push(probeExecution);
+  });
+}
+
+export function updateProbeExecution(runId: string, probeId: string, patch: Partial<ProbeExecution>) {
+  updateRun(runId, (run) => {
+    const probe = run.probeExecutions.find((item) => item.id === probeId);
+    if (probe) {
+      Object.assign(probe, patch);
+    }
+  });
+}
+
+export function addAgentStep(runId: string, step: AgentStep) {
+  updateRun(runId, (run) => {
+    run.steps.push(step);
+    run.currentStep = step;
+    updatePersonaRunForStep(run, step);
+    updateProgress(run);
+    pushStreamEvent(run, "step", step);
+  });
+}
+
+export function updateAgentStep(runId: string, stepId: string, patch: Partial<AgentStep>) {
+  updateRun(runId, (run) => {
+    const step = run.steps.find((item) => item.id === stepId);
+    if (!step) {
+      return;
+    }
+    Object.assign(step, patch);
+    run.currentStep = step;
+    updateProgress(run);
+    pushStreamEvent(run, "step", step);
+  });
+}
+
+export function addBrowserSnapshot(runId: string, snapshot: BrowserSnapshot) {
+  updateRun(runId, (run) => {
+    run.snapshots.push(snapshot);
+    run.currentSnapshot = snapshot;
+    pushStreamEvent(run, "snapshot", snapshot);
+  });
+}
+
+export function addFindingSignal(runId: string, signal: RunFindingSignal) {
+  updateRun(runId, (run) => {
+    run.findingSignals.push(signal);
+  });
+}
+
+export function setRunProgress(runId: string, progress: Partial<RunProgress>) {
+  updateRun(runId, (run) => {
+    run.progress = {
+      ...run.progress,
+      ...progress
+    };
+    pushStreamEvent(run, "run-status", {
+      status: run.status,
+      progress: run.progress
+    });
   });
 }
 
@@ -116,6 +228,11 @@ export function setStageStatus(runId: string, stageId: WorkflowStageId, status: 
 
     stage.status = status;
     stage.blocker = blocker;
+    pushStreamEvent(run, "run-status", {
+      status: run.status,
+      progress: run.progress,
+      stages: run.stages
+    });
   });
 }
 
@@ -133,7 +250,18 @@ export function setRunStatus(runId: string, status: Run["status"]) {
     run.status = status;
     if (terminalStatuses.has(status)) {
       run.completedAt = new Date().toISOString();
+      for (const personaRun of run.personaRuns) {
+        if (status === "complete" && personaRun.stepsAttempted > 0) {
+          personaRun.status = "complete";
+        } else if (status === "failed" && personaRun.status === "running") {
+          personaRun.status = "blocked";
+        }
+      }
     }
+    pushStreamEvent(run, "run-status", {
+      status,
+      progress: run.progress
+    });
   });
 }
 
@@ -152,11 +280,14 @@ function buildRunRecord(request: StartRunRequest): Run {
   const selectedPersonas = allPersonas.filter((persona) => request.personas.includes(persona.id));
   const modules = selectedModules.length > 0 ? selectedModules : playbookModules;
   const personas = selectedPersonas.length > 0 ? selectedPersonas : allPersonas;
+  const profile = resolveRunProfile(request);
   const now = new Date().toISOString();
   const runId = `run_${randomUUID()}`;
+  const budget = buildBudget(profile, request, modules.length);
 
   return {
     id: runId,
+    profile,
     project: {
       id: "project_local",
       name: "Local Shadow run"
@@ -175,7 +306,7 @@ function buildRunRecord(request: StartRunRequest): Run {
     credentialSet: {
       id: "credential_none",
       targetId: request.targetId,
-      label: request.authMode === "credential-vault" ? "Credential vault pending" : "No-auth smoke run",
+      label: request.authMode === "credential-vault" ? "Credential vault pending" : "No-auth thorough run",
       accountCount: request.authMode === "credential-vault" ? 1 : 0,
       storage: "encrypted-vault",
       redactionEnabled: true
@@ -183,8 +314,8 @@ function buildRunRecord(request: StartRunRequest): Run {
     loginRecipe: {
       id: request.loginRecipeId,
       credentialSetId: "credential_none",
-      name: request.authMode === "credential-vault" ? "Credential vault login recipe" : "No-auth smoke recipe",
-      steps: request.authMode === "credential-vault" ? ["Credential vault wiring pending"] : ["Open target URL"],
+      name: request.authMode === "credential-vault" ? "Credential vault login recipe" : "No-auth crawl recipe",
+      steps: request.authMode === "credential-vault" ? ["Credential vault wiring pending"] : ["Open target URL", "Discover same-origin routes", "Run selected guarded playbook probes"],
       sessionReuse: false
     },
     playbook: {
@@ -193,6 +324,7 @@ function buildRunRecord(request: StartRunRequest): Run {
     },
     personas,
     personaRuns: buildPersonaRuns(personas, modules),
+    personaMissions: buildPersonaMissions(personas, modules, profile),
     stages: buildStages(),
     findings: [],
     events: [
@@ -201,10 +333,25 @@ function buildRunRecord(request: StartRunRequest): Run {
         stageId: "target-setup",
         timestamp: now,
         title: "Run accepted",
-        detail: `${request.baseUrl} queued for a guarded Playwright smoke run.`
+        detail: `${request.baseUrl} queued for a ${profile === "code-red-guarded" ? "Code Red guarded" : "standard guarded"} run.`
       }
     ],
     artifacts: [],
+    budget,
+    crawlGraph: [],
+    actionCandidates: [],
+    probeExecutions: [],
+    steps: [],
+    snapshots: [],
+    findingSignals: [],
+    streamEvents: [],
+    progress: {
+      pagesVisited: 0,
+      actionsRun: 0,
+      modulesCompleted: 0,
+      totalModules: modules.length,
+      percent: 0
+    },
     severitySummary: {
       critical: 0,
       high: 0,
@@ -227,6 +374,82 @@ function buildPersonaRuns(personas: typeof allPersonas, modules: typeof playbook
   }));
 }
 
+function buildPersonaMissions(personas: typeof allPersonas, modules: typeof playbookModules, profile: RunProfile): PersonaMission[] {
+  const selectedPersonaIds = new Set(personas.map((persona) => persona.id));
+  const missions: PersonaMission[] = [];
+
+  for (const playbookModule of modules) {
+    const modulePersonas = playbookModule.defaultPersonas.filter((personaId) => selectedPersonaIds.has(personaId));
+    const personasForModule = modulePersonas.length > 0 ? modulePersonas : [personas[0]?.id].filter(Boolean);
+    const probes = profile === "code-red-guarded" ? playbookModule.probes : playbookModule.probes.slice(0, 1);
+
+    for (const probe of probes) {
+      const personaId = personasForModule[(missions.length + probe.id.length) % personasForModule.length];
+      missions.push({
+        id: `mission_${playbookModule.id}_${probe.id}_${personaId}`,
+        personaId,
+        moduleId: playbookModule.id,
+        probeId: probe.id,
+        label: probe.label,
+        status: "queued",
+        stepIds: [],
+        findingIds: []
+      });
+    }
+  }
+
+  if (profile === "code-red-guarded") {
+    for (const persona of personas) {
+      if (missions.some((mission) => mission.personaId === persona.id)) {
+        continue;
+      }
+      const fallbackModule = modules[missions.length % modules.length];
+      const fallbackProbe = fallbackModule.probes[0];
+      missions.push({
+        id: `mission_${fallbackModule.id}_${fallbackProbe.id}_${persona.id}`,
+        personaId: persona.id,
+        moduleId: fallbackModule.id,
+        probeId: fallbackProbe.id,
+        label: `${persona.name} coverage pass`,
+        status: "queued",
+        stepIds: [],
+        findingIds: []
+      });
+    }
+  }
+
+  return missions;
+}
+
+function resolveRunProfile(request: StartRunRequest): RunProfile {
+  return request.runProfile ?? (request.mode === "code-red-guarded" ? "code-red-guarded" : "standard");
+}
+
+function buildBudget(profile: RunProfile, request: StartRunRequest, moduleCount: number) {
+  if (profile === "code-red-guarded") {
+    const maxActions = Math.min(700, Math.max(60, request.maxSteps));
+    return {
+      maxDurationMs: Math.min(15, Math.max(1, request.maxDurationMinutes)) * 60 * 1000,
+      maxPages: Math.min(80, Math.max(10, Math.ceil(maxActions / 8))),
+      maxActions,
+      maxModulePasses: moduleCount,
+      maxRouteDepth: 4,
+      maxBrowserContexts: 2,
+      maxTabs: 3
+    };
+  }
+
+  return {
+    maxDurationMs: Math.min(8, Math.max(1, request.maxDurationMinutes)) * 60 * 1000,
+    maxPages: Math.min(40, Math.max(1, request.maxSteps)),
+    maxActions: Math.min(300, Math.max(10, request.maxSteps)),
+    maxModulePasses: moduleCount,
+    maxRouteDepth: 2,
+    maxBrowserContexts: 1,
+    maxTabs: 1
+  };
+}
+
 function buildStages(): WorkflowStage[] {
   return [
     {
@@ -241,7 +464,7 @@ function buildStages(): WorkflowStage[] {
     {
       id: "auth-access",
       name: "Auth & Access",
-      description: "V1 starts with no-auth smoke execution; credential vault wiring comes next.",
+      description: "V2 starts with unauthenticated thorough crawling; credential vault wiring comes next.",
       status: "queued",
       activeAgents: 0,
       artifactCount: 0,
@@ -250,7 +473,7 @@ function buildStages(): WorkflowStage[] {
     {
       id: "playbook-modules",
       name: "Playbook Modules",
-      description: "Selected playbook modules are mapped to the visible target surface.",
+      description: "Selected playbook modules are expanded into crawler probes and safe action candidates.",
       status: "queued",
       activeAgents: 0,
       artifactCount: 0,
@@ -259,7 +482,7 @@ function buildStages(): WorkflowStage[] {
     {
       id: "agent-swarm",
       name: "Agent Swarm",
-      description: "Playwright opens the target and gathers browser-visible failure signals.",
+      description: "Playwright crawls same-origin routes, interacts with safe controls, and runs persona missions.",
       status: "queued",
       activeAgents: 0,
       artifactCount: 0,
@@ -268,7 +491,7 @@ function buildStages(): WorkflowStage[] {
     {
       id: "evidence-capture",
       name: "Evidence Capture",
-      description: "Screenshot, trace, console, and network evidence are attached to findings.",
+      description: "Per-step screenshots, trace, console, and network evidence are attached to findings.",
       status: "queued",
       activeAgents: 0,
       artifactCount: 0,
@@ -277,13 +500,61 @@ function buildStages(): WorkflowStage[] {
     {
       id: "findings",
       name: "Findings",
-      description: "Browser signals are converted into a prioritized breakage inbox.",
+      description: "Step-level signals are aggregated into evidence-bound root-cause findings.",
       status: "queued",
       activeAgents: 0,
       artifactCount: 0,
       findingCount: 0
     }
   ];
+}
+
+function pushStreamEvent(run: Run, type: RunStreamEvent["type"], payload: unknown) {
+  run.streamEvents.push({
+    id: `stream_${randomUUID()}`,
+    type,
+    createdAt: new Date().toISOString(),
+    payload
+  });
+
+  if (run.streamEvents.length > 500) {
+    run.streamEvents = run.streamEvents.slice(-500);
+  }
+}
+
+function updatePersonaRunForStep(run: Run, step: AgentStep) {
+  const personaRun = run.personaRuns.find((item) => item.personaId === step.personaId);
+  if (!personaRun) {
+    return;
+  }
+
+  personaRun.status = step.status === "failed" ? "blocked" : step.status === "complete" ? "running" : step.status === "skipped" ? "queued" : step.status;
+  personaRun.stepsAttempted += step.status === "running" ? 1 : 0;
+  personaRun.findingsRaised = run.findings.filter((finding) => (finding.involvedPersonas ?? [finding.personaId]).includes(step.personaId)).length;
+}
+
+function updateProgress(run: Run) {
+  const budget = run.budget;
+  if (!budget) {
+    return;
+  }
+
+  const pagesVisited = run.crawlGraph.filter((node) => node.visitedAt).length;
+  const actionsRun = run.steps.filter((step) => step.status === "complete" || step.status === "failed").length;
+  const modulesCompleted = new Set(
+    run.probeExecutions.filter((probe) => probe.status === "complete" || probe.status === "failed").map((probe) => probe.moduleId)
+  ).size;
+  const pageProgress = pagesVisited / Math.max(1, budget.maxPages);
+  const actionProgress = actionsRun / Math.max(1, budget.maxActions);
+  const moduleProgress = modulesCompleted / Math.max(1, run.progress.totalModules);
+
+  run.progress = {
+    pagesVisited,
+    actionsRun,
+    modulesCompleted,
+    totalModules: run.progress.totalModules,
+    percent: Math.min(100, Math.round(((pageProgress + actionProgress + moduleProgress) / 3) * 100))
+  };
 }
 
 function buildRunnerFailureFinding(message: string): Finding {

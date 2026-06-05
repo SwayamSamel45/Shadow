@@ -5,6 +5,7 @@ import { AlertTriangle, ArrowRight, Filter, ShieldCheck } from "lucide-react";
 import { AppHeader } from "./AppHeader";
 import { useRunStream } from "./useRunStream";
 import { getPersonaName } from "@/lib/personas";
+import { getPlaybookModule } from "@/lib/playbook";
 import type { Finding, Severity } from "@/lib/types";
 
 const severityLabels: Record<Severity, string> = {
@@ -48,7 +49,7 @@ export function FindingsClient({ runId }: { runId: string }) {
           Breakage inbox
         </p>
         <h2 id="findings-title">Prioritized findings from the live browser run.</h2>
-        <p>Only confirmed browser-visible signals appear here. Deeper persona findings will land in this same inbox.</p>
+        <p>Confirmed browser signals are grouped by root cause, with occurrences, exact evidence, and persona coverage preserved.</p>
       </section>
 
       <section className="findings-layout">
@@ -63,6 +64,14 @@ export function FindingsClient({ runId }: { runId: string }) {
               <strong>{count}</strong>
             </div>
           ))}
+          <div className="summary-row">
+            <span>Occurrences</span>
+            <strong>{run.findings.reduce((total, finding) => total + (finding.occurrences?.length ?? 1), 0)}</strong>
+          </div>
+          <div className="summary-row">
+            <span>Personas</span>
+            <strong>{run.personaRuns.filter((personaRun) => personaRun.stepsAttempted > 0).length}</strong>
+          </div>
         </aside>
 
         <div className="finding-stack">
@@ -81,6 +90,10 @@ export function FindingsClient({ runId }: { runId: string }) {
 }
 
 function FindingRow({ finding, runId }: { finding: Finding; runId: string }) {
+  const occurrences = finding.occurrences?.length ?? 1;
+  const affectedUrls = finding.affectedUrls?.length ?? 1;
+  const personas = finding.involvedPersonas ?? [finding.personaId];
+  const modules = finding.involvedModules ?? [finding.moduleId];
   return (
     <Link className="finding-row" href={`/runs/${runId}/findings/${finding.id}`}>
       <span className={`severity ${finding.severity}`}>{severityLabels[finding.severity]}</span>
@@ -88,7 +101,15 @@ function FindingRow({ finding, runId }: { finding: Finding; runId: string }) {
         <h3>{finding.title}</h3>
         <p>{finding.impact}</p>
         <span className="finding-meta">
-          {getPersonaName(finding.personaId)} / {finding.affectedFlow} / {finding.confidence}
+          {occurrences} occurrence{occurrences === 1 ? "" : "s"} / {affectedUrls} URL{affectedUrls === 1 ? "" : "s"} / {finding.confidence}
+        </span>
+        <span className="finding-chip-row">
+          {modules.slice(0, 3).map((moduleId) => (
+            <em key={moduleId}>{getPlaybookModule(moduleId)?.shortName ?? moduleId}</em>
+          ))}
+          {personas.slice(0, 3).map((personaId) => (
+            <em key={personaId}>{getPersonaName(personaId)}</em>
+          ))}
         </span>
       </div>
       <ArrowRight size={18} />

@@ -1,15 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { playbookModules, v1Playbook } from "@/lib/playbook";
 
-describe("V1 attack playbook", () => {
-  it("includes the required V1 modules", () => {
+describe("Code Red attack playbook", () => {
+  it("includes the required V3 modules", () => {
     expect(playbookModules.map((module) => module.id)).toEqual([
       "auth-access",
       "payments-checkout",
       "referrals-incentives",
       "rate-limits-apis",
       "confused-user-flows",
-      "data-encoding"
+      "data-encoding",
+      "navigation-routing",
+      "forms-validation",
+      "state-concurrency",
+      "responsive-device",
+      "accessibility-keyboard",
+      "third-party-integrations"
     ]);
   });
 
