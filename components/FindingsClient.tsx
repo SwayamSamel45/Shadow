@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { AlertTriangle, ArrowRight, Filter, MessageSquareText, ShieldCheck } from "lucide-react";
-import { AppHeader } from "./AppHeader";
+import { ShadowAppShell } from "./ShadowAppShell";
 import { useRunStream } from "./useRunStream";
 import { getPersonaName } from "@/lib/personas";
 import { getPlaybookModule } from "@/lib/playbook";
@@ -23,22 +23,19 @@ export function FindingsClient({ runId }: { runId: string }) {
 
   if (error) {
     return (
-      <main className="app-shell">
-        <AppHeader backHref="/" eyebrow="Findings" />
+      <ShadowAppShell activeStep="run" eyebrow="Findings">
         <section className="empty-state">
           <AlertTriangle size={24} />
           <h2>Run not found</h2>
           <p>{error}</p>
         </section>
-      </main>
+      </ShadowAppShell>
     );
   }
 
   if (!run) {
     return (
-      <main className="app-shell">
-        <AppHeader backHref="/" eyebrow="Findings" runStatus="loading" />
-      </main>
+      <ShadowAppShell activeStep="run" eyebrow="Findings" runStatus="loading" />
     );
   }
 
@@ -54,9 +51,7 @@ export function FindingsClient({ runId }: { runId: string }) {
   });
 
   return (
-    <main className="app-shell findings-page">
-      <AppHeader backHref={`/runs/${run.id}/live`} eyebrow={run.target.baseUrl} runStatus={`${run.findings.length} findings`} />
-
+    <ShadowAppShell activeStep="run" className="findings-page" eyebrow={run.target.baseUrl} runStatus={`${run.findings.length} findings`} sidebar={{ run }}>
       <section className="findings-hero" aria-labelledby="findings-title">
         <p className="eyebrow">
           <ShieldCheck size={16} />
@@ -118,7 +113,7 @@ export function FindingsClient({ runId }: { runId: string }) {
           )}
         </div>
       </section>
-    </main>
+    </ShadowAppShell>
   );
 }
 

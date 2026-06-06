@@ -3,7 +3,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { AlertTriangle, ArrowLeft, ExternalLink, FileArchive, Image as ImageIcon, Layers3, MessageSquareText, TerminalSquare } from "lucide-react";
-import { AppHeader } from "./AppHeader";
+import { ShadowAppShell } from "./ShadowAppShell";
 import { useRunStream } from "./useRunStream";
 import { getPersonaName } from "@/lib/personas";
 import { getPlaybookModule } from "@/lib/playbook";
@@ -14,22 +14,19 @@ export function EvidenceClient({ runId, findingId }: { runId: string; findingId:
 
   if (error) {
     return (
-      <main className="app-shell">
-        <AppHeader backHref={`/runs/${runId}/findings`} eyebrow="Evidence" />
+      <ShadowAppShell activeStep="run" eyebrow="Evidence">
         <section className="empty-state">
           <AlertTriangle size={24} />
           <h2>Run not found</h2>
           <p>{error}</p>
         </section>
-      </main>
+      </ShadowAppShell>
     );
   }
 
   if (!run) {
     return (
-      <main className="app-shell">
-        <AppHeader backHref={`/runs/${runId}/findings`} eyebrow="Evidence" runStatus="loading" />
-      </main>
+      <ShadowAppShell activeStep="run" eyebrow="Evidence" runStatus="loading" />
     );
   }
 
@@ -37,14 +34,13 @@ export function EvidenceClient({ runId, findingId }: { runId: string; findingId:
 
   if (!finding) {
     return (
-      <main className="app-shell">
-        <AppHeader backHref={`/runs/${run.id}/findings`} eyebrow="Evidence" />
+      <ShadowAppShell activeStep="run" eyebrow="Evidence" sidebar={{ run }}>
         <section className="empty-state">
           <AlertTriangle size={24} />
           <h2>Finding not found</h2>
           <p>This finding is not attached to the current run snapshot.</p>
         </section>
-      </main>
+      </ShadowAppShell>
     );
   }
 
@@ -56,9 +52,7 @@ export function EvidenceClient({ runId, findingId }: { runId: string; findingId:
     : finding.artifacts.find((artifact) => artifact.type === "screenshot");
 
   return (
-    <main className="app-shell evidence-page">
-      <AppHeader backHref={`/runs/${run.id}/findings`} eyebrow={finding.affectedFlow} runStatus={finding.severity} />
-
+    <ShadowAppShell activeStep="run" className="evidence-page" eyebrow={finding.affectedFlow} runStatus={finding.severity} sidebar={{ run }}>
       <section className="evidence-layout">
         <article className="evidence-main">
           <Link className="inline-back" href={`/runs/${run.id}/findings`}>
@@ -158,6 +152,6 @@ export function EvidenceClient({ runId, findingId }: { runId: string; findingId:
           </section>
         </aside>
       </section>
-    </main>
+    </ShadowAppShell>
   );
 }
