@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { AlertTriangle, ArrowLeft, ExternalLink, FileArchive, Image as ImageIcon, Layers3, TerminalSquare } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ExternalLink, FileArchive, Image as ImageIcon, Layers3, MessageSquareText, TerminalSquare } from "lucide-react";
 import { AppHeader } from "./AppHeader";
 import { useRunStream } from "./useRunStream";
 import { getPersonaName } from "@/lib/personas";
 import { getPlaybookModule } from "@/lib/playbook";
+import { getFocusAreaLabel } from "@/lib/test-brief";
 
 export function EvidenceClient({ runId, findingId }: { runId: string; findingId: string }) {
   const { run, error } = useRunStream(runId);
@@ -71,6 +72,7 @@ export function EvidenceClient({ runId, findingId }: { runId: string; findingId:
             <span>{finding.occurrences?.length ?? 1} occurrence{(finding.occurrences?.length ?? 1) === 1 ? "" : "s"}</span>
             <span>{finding.affectedUrls?.length ?? 1} affected URL{(finding.affectedUrls?.length ?? 1) === 1 ? "" : "s"}</span>
             <span>{finding.rawSignalCount ?? finding.evidence.length} raw signal{(finding.rawSignalCount ?? finding.evidence.length) === 1 ? "" : "s"}</span>
+            {finding.focusAreaIds?.length ? <span>user-prioritized</span> : null}
           </div>
 
           {screenshot ? (
@@ -83,6 +85,21 @@ export function EvidenceClient({ runId, findingId }: { runId: string; findingId:
         </article>
 
         <aside className="evidence-details">
+          {finding.focusAreaIds?.length ? (
+            <section>
+              <h3>
+                <MessageSquareText size={16} />
+                Brief context
+              </h3>
+              <div className="brief-context-panel">
+                <strong>
+                  {finding.focusAreaIds.map((focusAreaId) => getFocusAreaLabel(run.testBrief, focusAreaId) ?? focusAreaId).join(", ")}
+                </strong>
+                <p>{finding.strategyReason ?? "This finding happened on a route or mission prioritized by the user's test brief."}</p>
+              </div>
+            </section>
+          ) : null}
+
           <section>
             <h3>
               <Layers3 size={16} />

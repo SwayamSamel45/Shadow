@@ -33,7 +33,7 @@ Shadow's long-term testing model uses multiple adversarial personas:
 
 ## Current V3 Implementation
 
-This repository currently implements Code Red Guarded: a deeper unauthenticated crawler/playbook runner with all-persona mission scheduling, root-cause finding aggregation, and a deterministic broken local benchmark called Shadow Lab.
+This repository currently implements Code Red Guarded plus the V4/V4.1 personalization layer: a deeper unauthenticated crawler/playbook runner with all-persona mission scheduling, root-cause finding aggregation, deterministic/Groq-assisted test briefs, and a broken local benchmark called Shadow Lab.
 
 - Next.js + TypeScript app.
 - Multi-page operator UI:
@@ -46,6 +46,7 @@ This repository currently implements Code Red Guarded: a deeper unauthenticated 
 - Same-origin route discovery from links, safe buttons, and forms.
 - Typed run engine model for route nodes, action candidates, probe executions, browser snapshots, agent steps, run budgets, and finding signals.
 - Typed evidence model for persona missions, finding occurrences, evidence refs, failure fingerprints, and root-cause keys.
+- Typed personalization model for test briefs, focus areas, strategy hints, route priorities, and user-prioritized finding context.
 - Server-Sent Events for `step`, `snapshot`, `finding`, `artifact`, `run-status`, and full run updates.
 - Per-step screenshot capture and final Playwright trace artifact capture.
 - Browser-visible signal collection:
@@ -60,6 +61,22 @@ This repository currently implements Code Red Guarded: a deeper unauthenticated 
   - duplicate-action behavior
   - failed form submission dead ends
 - Aggregated findings generated from actual step paths and exact step screenshots.
+- Optional product/test brief on run setup:
+  - product description
+  - testing goal
+  - quick focus chips
+  - priority routes
+  - avoid/deprioritize areas
+  - risk concerns
+  - custom agent instructions
+- Deterministic brief parser that maps login, pricing, checkout, dashboard, onboarding, referrals, forms, mobile, accessibility, and API language into route/module/persona strategy boosts.
+- Optional Groq-powered brief interpreter:
+  - enable with `GROQ_API_KEY`
+  - override the default model with `GROQ_BRIEF_MODEL`
+  - returns structured JSON strategy suggestions
+  - clamps model output to known Shadow modules/personas/focus areas
+  - falls back to deterministic parsing if no key or model failure occurs
+- Live cockpit brief card, focus coverage lanes, brief-aware timeline labels, user-prioritized finding filters, and evidence-page strategy context.
 - Shadow Lab fixture seeded with auth, checkout, referral, API, routing, form, mobile, keyboard, and third-party failures.
 - Unit tests for playbook coverage, safety guardrails, scoring, run-store behavior, Standard lab runs, and Code Red lab runs.
 
@@ -119,6 +136,15 @@ Start the development server:
 ```powershell
 npm run dev
 ```
+
+Optional Groq brief interpretation:
+
+```powershell
+$env:GROQ_API_KEY="your_groq_key"
+$env:GROQ_BRIEF_MODEL="openai/gpt-oss-20b"
+```
+
+If `GROQ_API_KEY` is not set, Shadow still works with the built-in deterministic brief parser.
 
 Run the broken local benchmark site manually:
 

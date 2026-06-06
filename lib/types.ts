@@ -1,6 +1,9 @@
 export type Severity = "critical" | "high" | "medium" | "low";
 export type Confidence = "confirmed" | "likely" | "needs-review";
 export type RunProfile = "standard" | "code-red-guarded";
+export type FocusIntensity = "normal" | "high" | "extreme";
+export type BriefSource = "user" | "ai" | "deterministic";
+export type BriefInterpretationStatus = "ready" | "needs_clarification" | "refused" | "fallback";
 export type PersonaId =
   | "confused-user"
   | "impatient-power-user"
@@ -140,6 +143,8 @@ export type Finding = {
   involvedPersonas?: PersonaId[];
   involvedModules?: PlaybookModuleId[];
   rawSignalCount?: number;
+  focusAreaIds?: string[];
+  strategyReason?: string;
   suggestedFix: string;
 };
 
@@ -200,6 +205,8 @@ export type RunFindingSignal = {
   evidence: string[];
   dedupeKey: string;
   rootCauseKey?: string;
+  focusAreaIds?: string[];
+  strategyReason?: string;
   evidenceRefs?: EvidenceRef[];
   createdAt: string;
 };
@@ -226,6 +233,64 @@ export type FindingOccurrence = {
   evidence: string[];
   evidenceRefs: EvidenceRef[];
   createdAt: string;
+};
+
+export type FocusArea = {
+  id: string;
+  label: string;
+  routeHints: string[];
+  moduleBoosts: PlaybookModuleId[];
+  personaBoosts: PersonaId[];
+  intensity: FocusIntensity;
+};
+
+export type StrategyHint = {
+  id: string;
+  kind: "route" | "module" | "persona" | "avoid" | "coverage";
+  label: string;
+  value: string;
+  reason: string;
+  focusAreaId?: string;
+};
+
+export type RunStrategy = {
+  summary: string;
+  fullSiteCoverage: boolean;
+  focusAreas: FocusArea[];
+  boostedModules: PlaybookModuleId[];
+  boostedPersonas: PersonaId[];
+  preferredRoutePatterns: string[];
+  excludedRoutePatterns: string[];
+  extraMissionRepetitions: number;
+  hints: StrategyHint[];
+  createdAt: string;
+  source?: BriefSource;
+  confidence?: number;
+  reasoningSummary?: string;
+};
+
+export type TestBrief = {
+  productDescription?: string;
+  userGoal?: string;
+  focusAreas: FocusArea[];
+  avoidAreas: string[];
+  priorityRoutes: string[];
+  riskConcerns: string[];
+  customInstructions?: string;
+  generatedStrategy?: RunStrategy;
+  source?: BriefSource;
+  confidence?: number;
+  clarifyingQuestions?: string[];
+  interpretationStatus?: BriefInterpretationStatus;
+};
+
+export type BriefInterpretationResult = {
+  status: BriefInterpretationStatus;
+  interpretedBrief?: TestBrief;
+  clarifyingQuestions: string[];
+  confidence: number;
+  reasoningSummary: string;
+  fallbackUsed: boolean;
 };
 
 export type FailureFingerprint = {
@@ -269,6 +334,9 @@ export type AgentStep = {
   completedAt?: string;
   snapshotId?: string;
   signalIds: string[];
+  focusAreaId?: string;
+  strategyReason?: string;
+  priority?: number;
 };
 
 export type ProbeExecution = {
@@ -294,6 +362,9 @@ export type PersonaMission = {
   completedAt?: string;
   stepIds: string[];
   findingIds: string[];
+  focusAreaId?: string;
+  strategyReason?: string;
+  priority?: number;
 };
 
 export type RunProgress = {
@@ -334,6 +405,8 @@ export type SeveritySummary = Record<Severity, number>;
 export type Run = {
   id: string;
   profile: RunProfile;
+  testBrief?: TestBrief;
+  strategy?: RunStrategy;
   project: Project;
   target: Target;
   credentialSet: CredentialSet;
@@ -377,4 +450,5 @@ export type StartRunRequest = {
   playbookModules: PlaybookModuleId[];
   maxDurationMinutes: number;
   maxSteps: number;
+  testBrief?: TestBrief;
 };

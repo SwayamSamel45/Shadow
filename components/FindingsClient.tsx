@@ -1,12 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { AlertTriangle, ArrowRight, Filter, ShieldCheck } from "lucide-react";
+import { useState } from "react";
+import { AlertTriangle, ArrowRight, Filter, MessageSquareText, ShieldCheck } from "lucide-react";
 import { AppHeader } from "./AppHeader";
 import { useRunStream } from "./useRunStream";
 import { getPersonaName } from "@/lib/personas";
 import { getPlaybookModule } from "@/lib/playbook";
-import type { Finding, Severity } from "@/lib/types";
+import { getFocusAreaLabel } from "@/lib/test-brief";
+import type { Finding, Run, Severity } from "@/lib/types";
 
 const severityLabels: Record<Severity, string> = {
   critical: "Critical",
@@ -17,6 +19,7 @@ const severityLabels: Record<Severity, string> = {
 
 export function FindingsClient({ runId }: { runId: string }) {
   const { run, error } = useRunStream(runId);
+  const [focusFilter, setFocusFilter] = useState<"all" | "prioritized" | "outside">("all");
 
   if (error) {
     return (
@@ -38,6 +41,17 @@ export function FindingsClient({ runId }: { runId: string }) {
       </main>
     );
   }
+
+  const filteredFindings = run.findings.filter((finding) => {
+    const isPrioritized = Boolean(finding.focusAreaIds?.length);
+    if (focusFilter === "prioritized") {
+      return isPrioritized;
+    }
+    if (focusFilter === "outside") {
+      return !isPrioritized;
+    }
+    return true;
+  });
 
   return (
     <main className="app-shell findings-page">
@@ -72,16 +86,35 @@ export function FindingsClient({ runId }: { runId: string }) {
             <span>Personas</span>
             <strong>{run.personaRuns.filter((personaRun) => personaRun.stepsAttempted > 0).length}</strong>
           </div>
+          {run.testBrief ? (
+            <div className="summary-row">
+              <span>Brief areas</span>
+              <strong>{run.testBrief.focusAreas.length}</strong>
+            </div>
+          ) : null}
         </aside>
 
         <div className="finding-stack">
-          {run.findings.length === 0 ? (
+          {run.testBrief ? (
+            <div className="finding-filter-bar">
+              <span>
+                <MessageSquareText size={15} />
+                Brief filter
+              </span>
+              {(["all", "prioritized", "outside"] as const).map((filter) => (
+                <button className={focusFilter === filter ? "selected" : ""} key={filter} type="button" onClick={() => setFocusFilter(filter)}>
+                  {filter === "all" ? "All findings" : filter === "prioritized" ? "User-prioritized" : "Outside focus"}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          {filteredFindings.length === 0 ? (
             <div className="empty-state inline">
               <h3>No findings yet</h3>
-              <p>The run is still collecting browser signals, or this target did not produce smoke-run findings.</p>
+              <p>The run is still collecting browser signals, or this filter does not match any grouped findings yet.</p>
             </div>
           ) : (
-            run.findings.map((finding) => <FindingRow finding={finding} key={finding.id} runId={run.id} />)
+            filteredFindings.map((finding) => <FindingRow finding={finding} key={finding.id} run={run} />)
           )}
         </div>
       </section>
@@ -89,13 +122,13 @@ export function FindingsClient({ runId }: { runId: string }) {
   );
 }
 
-function FindingRow({ finding, runId }: { finding: Finding; runId: string }) {
+function FindingRow({ finding, run }: { finding: Finding; run: Run }) {
   const occurrences = finding.occurrences?.length ?? 1;
   const affectedUrls = finding.affectedUrls?.length ?? 1;
   const personas = finding.involvedPersonas ?? [finding.personaId];
   const modules = finding.involvedModules ?? [finding.moduleId];
   return (
-    <Link className="finding-row" href={`/runs/${runId}/findings/${finding.id}`}>
+    <Link className="finding-row" href={`/runs/${run.id}/findings/${finding.id}`}>
       <span className={`severity ${finding.severity}`}>{severityLabels[finding.severity]}</span>
       <div>
         <h3>{finding.title}</h3>
@@ -109,6 +142,11 @@ function FindingRow({ finding, runId }: { finding: Finding; runId: string }) {
           ))}
           {personas.slice(0, 3).map((personaId) => (
             <em key={personaId}>{getPersonaName(personaId)}</em>
+          ))}
+          {finding.focusAreaIds?.slice(0, 2).map((focusAreaId) => (
+            <em className="focus-chip" key={focusAreaId}>
+              {getFocusAreaLabel(run.testBrief, focusAreaId) ?? focusAreaId}
+            </em>
           ))}
         </span>
       </div>

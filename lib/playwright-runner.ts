@@ -40,6 +40,7 @@ import type {
   RunBudget,
   RunFindingSignal,
   RunProfile,
+  RunStrategy,
   Severity,
   StartRunRequest
 } from "./types";
@@ -52,6 +53,8 @@ type BrowserSignal = {
   rootCauseKey?: string;
   failureClass?: string;
   actionKind?: ActionKind;
+  focusAreaIds?: string[];
+  strategyReason?: string;
   evidence: string[];
   evidenceRefs?: EvidenceRef[];
   moduleId: PlaybookModuleId;
@@ -67,6 +70,7 @@ type RuntimeState = {
   profile: RunProfile;
   artifactDir: string;
   budget: RunBudget;
+  strategy?: RunStrategy;
   signals: BrowserSignal[];
   brokenResponses: Map<string, number>;
   failedRequests: Set<string>;
@@ -83,6 +87,9 @@ type RuntimeState = {
     personaId: PersonaId;
     actionKind: ActionKind;
     label: string;
+    focusAreaId?: string;
+    strategyReason?: string;
+    priority?: number;
   };
 };
 
@@ -116,6 +123,7 @@ export async function runPlaywrightCrawler(runId: string, request: StartRunReque
     profile: run.profile,
     artifactDir,
     budget: run.budget,
+    strategy: run.strategy,
     signals: [],
     brokenResponses: new Map(),
     failedRequests: new Set(),
@@ -164,7 +172,7 @@ export async function runPlaywrightCrawler(runId: string, request: StartRunReque
     addRunEvent(runId, {
       stageId: "agent-swarm",
       title: run.profile === "code-red-guarded" ? "Code Red started" : "Thorough crawler started",
-      detail: `Budget: ${state.budget.maxPages} pages, ${state.budget.maxActions} actions, ${Math.round(state.budget.maxDurationMs / 60000)} minutes.`
+      detail: `Budget: ${state.budget.maxPages} pages, ${state.budget.maxActions} actions, ${Math.round(state.budget.maxDurationMs / 60000)} minutes.${state.strategy ? ` Strategy: ${state.strategy.summary}` : ""}`
     });
 
     await crawlRoutes(page, state, run.playbook.modules);
@@ -223,17 +231,25 @@ async function crawlRoutes(page: Page, state: RuntimeState, modules: PlaybookMod
     }
 
     const normalizedUrl = normalizeUrl(next.url);
-    if (visited.has(normalizedUrl) || !isUrlAllowed(normalizedUrl, state.request.allowedDomains)) {
+    if (
+      visited.has(normalizedUrl) ||
+      !isUrlAllowed(normalizedUrl, state.request.allowedDomains) ||
+      isStrategyExcludedRoute(state, normalizedUrl)
+    ) {
       continue;
     }
 
+    const focusArea = matchingFocusArea(state, normalizedUrl);
     visited.add(normalizedUrl);
     await runStep(page, state, {
       actionKind: "navigate",
-      label: `Visit ${new URL(normalizedUrl).pathname || "/"}`,
+      label: `${focusArea ? `${focusArea.label} focus: ` : ""}Visit ${new URL(normalizedUrl).pathname || "/"}`,
       moduleId: "confused-user-flows",
       personaId: "confused-user",
       url: normalizedUrl,
+      focusAreaId: focusArea?.id,
+      strategyReason: focusArea ? `${focusArea.label} matched the user test brief route hints.` : undefined,
+      priority: focusArea ? 80 : 20,
       perform: async () => {
         const response = await page.goto(normalizedUrl, {
           waitUntil: "domcontentloaded",
@@ -247,11 +263,15 @@ async function crawlRoutes(page: Page, state: RuntimeState, modules: PlaybookMod
     const candidates = await discoverActionCandidates(page, state, normalizedUrl);
     addActionCandidates(state.runId, candidates);
 
-    for (const href of await discoverSameOriginLinks(page, state)) {
+    for (const href of prioritizeDiscoveredLinks(await discoverSameOriginLinks(page, state), state)) {
       if (queue.length + visited.size >= state.budget.maxPages) {
         break;
       }
-      if (!visited.has(normalizeUrl(href)) && next.depth + 1 <= state.budget.maxRouteDepth) {
+      if (
+        !visited.has(normalizeUrl(href)) &&
+        !isStrategyExcludedRoute(state, href) &&
+        next.depth + 1 <= state.budget.maxRouteDepth
+      ) {
         queue.push({ url: href, depth: next.depth + 1 });
       }
     }
@@ -263,20 +283,21 @@ async function crawlRoutes(page: Page, state: RuntimeState, modules: PlaybookMod
 async function executePersonaMissions(page: Page, state: RuntimeState, modules: PlaybookModule[], missions: PersonaMission[]) {
   let completedModules = 0;
   const completedModuleIds = new Set<PlaybookModuleId>();
+  const fallbackMissions: PersonaMission[] = modules.flatMap((playbookModule) =>
+    playbookModule.probes.map((probe) => ({
+      id: `mission_${playbookModule.id}_${probe.id}`,
+      moduleId: playbookModule.id,
+      personaId: defaultPersonaByModule[playbookModule.id],
+      probeId: probe.id,
+      label: probe.label,
+      status: "queued" as const,
+      stepIds: [],
+      findingIds: []
+    }))
+  );
   const runnableMissions = missions.length > 0
     ? missions
-    : modules.flatMap((playbookModule) =>
-        playbookModule.probes.map((probe) => ({
-          id: `mission_${playbookModule.id}_${probe.id}`,
-          moduleId: playbookModule.id,
-          personaId: defaultPersonaByModule[playbookModule.id],
-          probeId: probe.id,
-          label: probe.label,
-          status: "queued" as const,
-          stepIds: [],
-          findingIds: []
-        }))
-      );
+    : fallbackMissions;
 
   for (const mission of runnableMissions) {
     if (isBudgetExhausted(state)) {
@@ -292,7 +313,10 @@ async function executePersonaMissions(page: Page, state: RuntimeState, modules: 
     const probeExecutionId = `probe_${randomUUID()}`;
     updatePersonaMission(state.runId, mission.id, {
       status: "running",
-      startedAt: new Date().toISOString()
+      startedAt: new Date().toISOString(),
+      focusAreaId: mission.focusAreaId,
+      strategyReason: mission.strategyReason,
+      priority: mission.priority
     });
     addProbeExecution(state.runId, {
       id: probeExecutionId,
@@ -312,8 +336,11 @@ async function executePersonaMissions(page: Page, state: RuntimeState, modules: 
       personaId: mission.personaId,
       probeId: probe.id,
       url: page.url(),
+      focusAreaId: mission.focusAreaId,
+      strategyReason: mission.strategyReason,
+      priority: mission.priority,
       perform: async () => {
-        await runModuleProbe(page, state, playbookModule, mission.personaId, probe.id);
+        await runModuleProbe(page, state, playbookModule, mission.personaId, probe.id, mission.focusAreaId);
       }
     });
 
@@ -342,12 +369,16 @@ async function probePageSurface(page: Page, state: RuntimeState, modules: Playbo
     const personaId = defaultPersonaByModule[moduleId];
 
     if (candidate.kind === "form") {
+      const focusArea = matchingFocusArea(state, page.url());
       await runStep(page, state, {
         actionKind: "form",
-        label: `Probe form: ${candidate.label}`,
+        label: `${focusArea ? `${focusArea.label} focus: ` : ""}Probe form: ${candidate.label}`,
         moduleId,
         personaId,
         url: page.url(),
+        focusAreaId: focusArea?.id,
+        strategyReason: focusArea ? `${focusArea.label} matched the current route while probing forms.` : undefined,
+        priority: focusArea ? 70 : 20,
         perform: async () => probeFirstSafeForm(page, state, moduleId, personaId)
       });
       continue;
@@ -355,20 +386,24 @@ async function probePageSurface(page: Page, state: RuntimeState, modules: Playbo
 
     if (candidate.kind === "click" && candidate.selector) {
       const selector = candidate.selector;
+      const focusArea = matchingFocusArea(state, page.url());
       await runStep(page, state, {
         actionKind: "click",
-        label: `Click ${candidate.label}`,
+        label: `${focusArea ? `${focusArea.label} focus: ` : ""}Click ${candidate.label}`,
         moduleId,
         personaId,
         url: page.url(),
+        focusAreaId: focusArea?.id,
+        strategyReason: focusArea ? `${focusArea.label} matched the current route while probing safe controls.` : undefined,
+        priority: focusArea ? 70 : 20,
         perform: async () => safeClick(page, selector)
       });
     }
   }
 }
 
-async function runModuleProbe(page: Page, state: RuntimeState, playbookModule: PlaybookModule, personaId: PersonaId, probeId: string) {
-  await navigateToModuleSurface(page, state, playbookModule.id);
+async function runModuleProbe(page: Page, state: RuntimeState, playbookModule: PlaybookModule, personaId: PersonaId, probeId: string, focusAreaId?: string) {
+  await navigateToModuleSurface(page, state, playbookModule.id, focusAreaId);
 
   if (playbookModule.id === "rate-limits-apis") {
     await repeatSafeAction(page, state, playbookModule.id, personaId);
@@ -428,9 +463,20 @@ async function runModuleProbe(page: Page, state: RuntimeState, playbookModule: P
   }
 }
 
-async function navigateToModuleSurface(page: Page, state: RuntimeState, moduleId: PlaybookModuleId) {
+async function navigateToModuleSurface(page: Page, state: RuntimeState, moduleId: PlaybookModuleId, focusAreaId?: string) {
   const run = getRun(state.runId);
-  const surface = run?.crawlGraph.find((node) => moduleRoutePattern(moduleId).test(node.url) || moduleRoutePattern(moduleId).test(node.title));
+  const focusArea = focusAreaId ? state.strategy?.focusAreas.find((item) => item.id === focusAreaId) : undefined;
+  const focusPattern = focusArea ? routePatternFromHints(focusArea.routeHints) : undefined;
+  const modulePattern = moduleRoutePattern(moduleId);
+  const surface = run?.crawlGraph
+    .filter((node) => !isStrategyExcludedRoute(state, node.url))
+    .sort((a, b) => routePriority(b.url, state) - routePriority(a.url, state))
+    .find((node) =>
+      focusPattern?.test(node.url) ||
+      focusPattern?.test(node.title) ||
+      modulePattern.test(node.url) ||
+      modulePattern.test(node.title)
+    );
   if (!surface || normalizeUrl(page.url()) === normalizeUrl(surface.url)) {
     return;
   }
@@ -476,6 +522,9 @@ async function runStep(
     personaId: PersonaId;
     probeId?: string;
     url: string;
+    focusAreaId?: string;
+    strategyReason?: string;
+    priority?: number;
     perform: () => Promise<void>;
   }
 ) {
@@ -490,7 +539,10 @@ async function runStep(
     url: input.url,
     status: "running",
     startedAt: new Date().toISOString(),
-    signalIds: []
+    signalIds: [],
+    focusAreaId: input.focusAreaId,
+    strategyReason: input.strategyReason,
+    priority: input.priority
   };
   state.stepIndex += 1;
   addAgentStep(state.runId, step);
@@ -501,7 +553,10 @@ async function runStep(
       moduleId: input.moduleId,
       personaId: input.personaId,
       actionKind: input.actionKind,
-      label: input.label
+      label: input.label,
+      focusAreaId: input.focusAreaId,
+      strategyReason: input.strategyReason,
+      priority: input.priority
     };
     await input.perform();
     await checkPageHealth(page, state, step.id, input.moduleId, input.personaId);
@@ -523,7 +578,9 @@ async function runStep(
       detail: `${input.label}: ${message}`,
       severity: "medium",
       dedupeKey: `action-failed:${input.moduleId}:${input.label}:${page.url()}`,
-      evidence: [message]
+      evidence: [message],
+      focusAreaIds: input.focusAreaId ? [input.focusAreaId] : undefined,
+      strategyReason: input.strategyReason
     });
     state.signals.push(signal);
     addFindingSignal(state.runId, signalToFindingSignal(signal));
@@ -1098,7 +1155,9 @@ function pushSignal(state: RuntimeState, signal: BrowserSignal) {
     stepId: signal.stepId ?? state.activeStep?.stepId,
     moduleId: signal.moduleId ?? state.activeStep?.moduleId,
     personaId: signal.personaId ?? state.activeStep?.personaId,
-    actionKind: signal.actionKind ?? state.activeStep?.actionKind
+    actionKind: signal.actionKind ?? state.activeStep?.actionKind,
+    focusAreaIds: signal.focusAreaIds ?? (state.activeStep?.focusAreaId ? [state.activeStep.focusAreaId] : undefined),
+    strategyReason: signal.strategyReason ?? state.activeStep?.strategyReason
   });
   state.signals.push(completeSignal);
   addFindingSignal(state.runId, signalToFindingSignal(completeSignal));
@@ -1126,6 +1185,8 @@ function signalToFindingSignal(signal: BrowserSignal): RunFindingSignal {
     evidence: signal.evidence,
     dedupeKey: signal.dedupeKey,
     rootCauseKey: signal.rootCauseKey,
+    focusAreaIds: signal.focusAreaIds,
+    strategyReason: signal.strategyReason,
     evidenceRefs: signal.evidenceRefs,
     createdAt: new Date().toISOString()
   };
@@ -1145,6 +1206,8 @@ function signalGroupToFinding(group: SignalGroup, state: RuntimeState): Finding 
   const affectedUrls = unique(occurrences.map((occurrence) => occurrence.url));
   const involvedPersonas = unique(occurrences.map((occurrence) => occurrence.personaId));
   const involvedModules = unique(occurrences.map((occurrence) => occurrence.moduleId));
+  const focusAreaIds = unique(group.signals.flatMap((signal) => signal.focusAreaIds ?? []));
+  const strategyReason = unique(group.signals.map((signal) => signal.strategyReason).filter(Boolean) as string[])[0];
   const evidenceRefs = uniqueEvidenceRefs(occurrences.flatMap((occurrence) => occurrence.evidenceRefs));
   const artifacts = artifactsForEvidenceRefs(state, evidenceRefs);
   if (state.traceArtifact) {
@@ -1161,11 +1224,11 @@ function signalGroupToFinding(group: SignalGroup, state: RuntimeState): Finding 
     affectedFlow: matchingStep?.label ?? "Crawler-discovered flow",
     moduleId: primarySignal.moduleId,
     personaId: primarySignal.personaId,
-    impact: `${primarySignal.detail}${occurrences.length > 1 ? ` (${occurrences.length} observed occurrences across ${affectedUrls.length} route(s).)` : ""}`,
+    impact: `${primarySignal.detail}${occurrences.length > 1 ? ` (${occurrences.length} observed occurrences across ${affectedUrls.length} route(s).)` : ""}${focusAreaIds.length > 0 ? " Found in a user-prioritized area." : ""}`,
     reproSteps: reproPath,
     evidence: unique(group.signals.flatMap((signal) => signal.evidence)),
     artifacts,
-    tags: ["code-red", primarySignal.moduleId, ...involvedPersonas],
+    tags: ["code-red", primarySignal.moduleId, ...involvedPersonas, ...focusAreaIds.map((focusAreaId) => `focus:${focusAreaId}`)],
     dedupeKey: group.rootCauseKey,
     rootCauseKey: group.rootCauseKey,
     primarySnapshotId,
@@ -1175,6 +1238,8 @@ function signalGroupToFinding(group: SignalGroup, state: RuntimeState): Finding 
     involvedPersonas,
     involvedModules,
     rawSignalCount: group.signals.length,
+    focusAreaIds,
+    strategyReason,
     suggestedFix: "Open the exact occurrence screenshot and trace, replay the affected action path, and fix the root cause server-side and client-side before rerunning Code Red."
   };
 }
@@ -1328,6 +1393,46 @@ function artifactsForEvidenceRefs(state: RuntimeState, refs: EvidenceRef[]) {
   const run = getRun(state.runId);
   const artifactIds = new Set(refs.map((ref) => ref.artifactId).filter(Boolean));
   return run?.artifacts.filter((artifact) => artifactIds.has(artifact.id)) ?? [];
+}
+
+function prioritizeDiscoveredLinks(links: string[], state: RuntimeState) {
+  return [...links].sort((a, b) => routePriority(b, state) - routePriority(a, state));
+}
+
+function routePriority(url: string, state: RuntimeState) {
+  if (!state.strategy) {
+    return 0;
+  }
+
+  if (isStrategyExcludedRoute(state, url)) {
+    return -100;
+  }
+
+  const focusArea = matchingFocusArea(state, url);
+  const directRouteMatch = state.strategy.preferredRoutePatterns.some((pattern) => routePatternFromHints([pattern]).test(url));
+  return (focusArea ? 50 : 0) + (directRouteMatch ? 25 : 0);
+}
+
+function matchingFocusArea(state: RuntimeState, value: string) {
+  return state.strategy?.focusAreas.find((focusArea) => routePatternFromHints(focusArea.routeHints).test(value));
+}
+
+function isStrategyExcludedRoute(state: RuntimeState, value: string) {
+  if (!state.strategy?.excludedRoutePatterns.length) {
+    return false;
+  }
+  return routePatternFromHints(state.strategy.excludedRoutePatterns).test(value);
+}
+
+function routePatternFromHints(hints: string[]) {
+  if (hints.length === 0) {
+    return /.^/;
+  }
+  return new RegExp(hints.map((hint) => escapeRegExp(hint.replace(/^\//, ""))).join("|"), "i");
+}
+
+function escapeRegExp(value: string) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 function isBudgetExhausted(state: RuntimeState) {

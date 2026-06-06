@@ -14,6 +14,7 @@ import {
   Flame,
   Layers3,
   Loader2,
+  MessageSquareText,
   Monitor,
   Network,
   Radio,
@@ -28,6 +29,7 @@ import { Badge, Card, CardHeader, Progress, ScrollArea, Skeleton, Tabs, Tooltip 
 import { useRunStream } from "./useRunStream";
 import { getPersonaName } from "@/lib/personas";
 import { getPlaybookModule } from "@/lib/playbook";
+import { getFocusAreaLabel } from "@/lib/test-brief";
 import type { AgentStep, BrowserSnapshot, Run, StageStatus } from "@/lib/types";
 
 const terminalStatuses = new Set<Run["status"]>(["complete", "blocked", "failed"]);
@@ -126,6 +128,24 @@ export function LiveRunClient({ runId }: { runId: string }) {
             </CardHeader>
             <MissionDetail run={run} step={currentStep} />
           </Card>
+
+          {run.testBrief ? (
+            <Card>
+              <CardHeader
+                eyebrow={
+                  <>
+                    <MessageSquareText size={13} />
+                    Test brief
+                  </>
+                }
+                title={run.strategy?.summary ?? "Personalized strategy"}
+                action={<Badge tone={run.testBrief.source === "ai" ? "success" : "warning"}>{run.testBrief.source === "ai" ? "AI interpreted" : "fallback"}</Badge>}
+              >
+                {run.testBrief.productDescription ?? run.testBrief.userGoal ?? "Shadow is applying the user-provided testing brief."}
+              </CardHeader>
+              <BriefCoverage run={run} />
+            </Card>
+          ) : null}
 
           <Card>
             <CardHeader
@@ -260,6 +280,7 @@ function LiveViewport({ run, snapshot }: { run: Run; snapshot?: BrowserSnapshot 
 
 function MissionDetail({ run, step }: { run: Run; step?: AgentStep }) {
   const moduleName = step ? getPlaybookModule(step.moduleId)?.name : "Discovery";
+  const focusLabel = getFocusAreaLabel(run.testBrief, step?.focusAreaId);
   return (
     <div className="mission-detail">
       <div>
@@ -274,6 +295,47 @@ function MissionDetail({ run, step }: { run: Run; step?: AgentStep }) {
         <span>Current URL</span>
         <strong>{step?.url ?? run.target.baseUrl}</strong>
       </div>
+      {focusLabel ? (
+        <div>
+          <span>Brief focus</span>
+          <strong>{focusLabel}</strong>
+        </div>
+      ) : null}
+      {step?.strategyReason ? (
+        <div>
+          <span>Strategy reason</span>
+          <strong>{step.strategyReason}</strong>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function BriefCoverage({ run }: { run: Run }) {
+  const focusAreas = run.testBrief?.focusAreas ?? [];
+  if (focusAreas.length === 0) {
+    return (
+      <div className="brief-coverage">
+        <p>{run.strategy?.summary ?? "No focus areas were selected; Shadow is using the normal playbook."}</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="focus-coverage-lanes">
+      {focusAreas.map((focusArea) => {
+        const explored = run.crawlGraph.filter((node) => focusArea.routeHints.some((hint) => node.url.toLowerCase().includes(hint.toLowerCase()))).length;
+        const probed = run.steps.filter((step) => step.focusAreaId === focusArea.id).length;
+        const findings = run.findings.filter((finding) => finding.focusAreaIds?.includes(focusArea.id)).length;
+        return (
+          <div className="focus-coverage-lane" key={focusArea.id}>
+            <strong>{focusArea.label}</strong>
+            <span>{explored} explored</span>
+            <span>{probed} probed</span>
+            <span>{findings} findings</span>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -340,6 +402,7 @@ function StepRow({ step }: { step: AgentStep }) {
         <p>{step.url}</p>
         <span>
           {getPersonaName(step.personaId)} / {playbookModule?.shortName ?? step.moduleId} / {step.actionKind}
+          {step.focusAreaId ? ` / brief: ${step.focusAreaId}` : ""}
         </span>
       </div>
       <Badge tone={step.status === "failed" ? "danger" : step.status === "complete" ? "success" : "info"}>{step.status}</Badge>

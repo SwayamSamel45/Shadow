@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { personas as allPersonas } from "./personas";
 import { playbookModules, v1Playbook } from "./playbook";
 import { summarizeSeverity } from "./scoring";
+import { buildTestBrief } from "./test-brief";
 import type {
   ActionCandidate,
   AgentStep,
@@ -15,6 +16,7 @@ import type {
   RunEvent,
   RunFindingSignal,
   RunProgress,
+  RunStrategy,
   RunStreamEvent,
   RunProfile,
   StageStatus,
@@ -281,6 +283,8 @@ function buildRunRecord(request: StartRunRequest): Run {
   const modules = selectedModules.length > 0 ? selectedModules : playbookModules;
   const personas = selectedPersonas.length > 0 ? selectedPersonas : allPersonas;
   const profile = resolveRunProfile(request);
+  const testBrief = buildTestBrief(request.testBrief);
+  const strategy = testBrief?.generatedStrategy;
   const now = new Date().toISOString();
   const runId = `run_${randomUUID()}`;
   const budget = buildBudget(profile, request, modules.length);
@@ -288,6 +292,8 @@ function buildRunRecord(request: StartRunRequest): Run {
   return {
     id: runId,
     profile,
+    testBrief,
+    strategy,
     project: {
       id: "project_local",
       name: "Local Shadow run"
@@ -324,7 +330,7 @@ function buildRunRecord(request: StartRunRequest): Run {
     },
     personas,
     personaRuns: buildPersonaRuns(personas, modules),
-    personaMissions: buildPersonaMissions(personas, modules, profile),
+    personaMissions: buildPersonaMissions(personas, modules, profile, strategy),
     stages: buildStages(),
     findings: [],
     events: [
@@ -333,7 +339,7 @@ function buildRunRecord(request: StartRunRequest): Run {
         stageId: "target-setup",
         timestamp: now,
         title: "Run accepted",
-        detail: `${request.baseUrl} queued for a ${profile === "code-red-guarded" ? "Code Red guarded" : "standard guarded"} run.`
+        detail: `${request.baseUrl} queued for a ${profile === "code-red-guarded" ? "Code Red guarded" : "standard guarded"} run.${strategy ? ` Brief strategy: ${strategy.summary}` : ""}`
       }
     ],
     artifacts: [],
@@ -374,7 +380,7 @@ function buildPersonaRuns(personas: typeof allPersonas, modules: typeof playbook
   }));
 }
 
-function buildPersonaMissions(personas: typeof allPersonas, modules: typeof playbookModules, profile: RunProfile): PersonaMission[] {
+function buildPersonaMissions(personas: typeof allPersonas, modules: typeof playbookModules, profile: RunProfile, strategy?: RunStrategy): PersonaMission[] {
   const selectedPersonaIds = new Set(personas.map((persona) => persona.id));
   const missions: PersonaMission[] = [];
 
@@ -393,8 +399,44 @@ function buildPersonaMissions(personas: typeof allPersonas, modules: typeof play
         label: probe.label,
         status: "queued",
         stepIds: [],
-        findingIds: []
+        findingIds: [],
+        priority: strategy?.boostedModules.includes(playbookModule.id) || strategy?.boostedPersonas.includes(personaId) ? 60 : 20
       });
+    }
+  }
+
+  if (strategy) {
+    const boostedPersonas = personas.filter((persona) => strategy.boostedPersonas.includes(persona.id));
+    const focusAreas = strategy.focusAreas.filter((focusArea) => focusArea.moduleBoosts.some((moduleId) => modules.some((module) => module.id === moduleId)));
+    let repetition = 0;
+
+    for (const focusArea of focusAreas) {
+      const repetitions = Math.max(1, strategy.extraMissionRepetitions);
+      for (let index = 0; index < repetitions; index += 1) {
+        for (const moduleId of focusArea.moduleBoosts) {
+          const playbookModule = modules.find((module) => module.id === moduleId);
+          if (!playbookModule) {
+            continue;
+          }
+          const probe = playbookModule.probes[index % playbookModule.probes.length];
+          const personaPool = boostedPersonas.filter((persona) => focusArea.personaBoosts.includes(persona.id));
+          const persona = personaPool[repetition % Math.max(1, personaPool.length)] ?? personas[repetition % personas.length];
+          repetition += 1;
+          missions.push({
+            id: `mission_focus_${focusArea.id}_${playbookModule.id}_${probe.id}_${persona.id}_${index}`,
+            personaId: persona.id,
+            moduleId: playbookModule.id,
+            probeId: probe.id,
+            label: `${focusArea.label} focus: ${probe.label}`,
+            status: "queued",
+            stepIds: [],
+            findingIds: [],
+            focusAreaId: focusArea.id,
+            strategyReason: `${focusArea.label} was prioritized in the test brief.`,
+            priority: focusArea.intensity === "extreme" ? 100 : focusArea.intensity === "high" ? 80 : 50
+          });
+        }
+      }
     }
   }
 
@@ -413,12 +455,13 @@ function buildPersonaMissions(personas: typeof allPersonas, modules: typeof play
         label: `${persona.name} coverage pass`,
         status: "queued",
         stepIds: [],
-        findingIds: []
+        findingIds: [],
+        priority: 10
       });
     }
   }
 
-  return missions;
+  return missions.sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
 }
 
 function resolveRunProfile(request: StartRunRequest): RunProfile {

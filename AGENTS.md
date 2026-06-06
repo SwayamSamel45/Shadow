@@ -29,12 +29,25 @@ Shadow is a hosted SaaS for staging web apps. A user gives Shadow a URL plus sco
 - Every user-facing finding must have concrete observed evidence and should prefer the exact step screenshot for the primary occurrence.
 - Shadow Lab is the deterministic broken local website used to benchmark Standard and Code Red engine behavior.
 
+## V4 Personalized Brief Direction
+
+- Users can optionally provide a product/test brief before starting a run.
+- Briefs describe what the product does, what Shadow should optimize for, priority routes, avoid/deprioritize areas, risk concerns, and custom agent instructions.
+- V4 uses a deterministic rule-based brief parser first, not an LLM, to map natural language and quick chips into focus areas, boosted modules/personas, preferred route hints, excluded route hints, and extra focused missions.
+- Personalized briefs steer route priority, module pressure, mission labels, and finding context. They do not replace full selected playbook coverage, all-persona Code Red guarantees, or safety/evidence gates.
+- V4.1 adds an optional Groq-powered LLM brief interpreter. It uses structured JSON output, then sanitizes/clamps model output to known Shadow modules, personas, focus areas, and safe route hints before building the run strategy.
+- `GROQ_API_KEY` in `.env.local` enables AI interpretation. `GROQ_BRIEF_MODEL` optionally overrides the default brief model, currently `openai/gpt-oss-20b`. Without a key, Shadow automatically uses the deterministic parser.
+- The LLM interpreter only interprets the user's product/testing intent. It does not browse the target, execute browser actions, create findings, claim evidence, override Shadow policy, expand allowed domains, or disable safety checks.
+- If a brief is vague, the interpreter can return 1-3 clarifying questions. The user can answer them and regenerate the strategy, or proceed with fallback/lower-confidence strategy.
+
 ## Stack Decisions
 
 - App stack: Next.js + TypeScript.
 - Worker/browser strategy: Browser Use agent for exploratory persona behavior, Playwright for deterministic auth setup, videos, traces, HAR/network evidence, duplicate-submit probes, and race probes.
 - Storage target: Postgres for product data, Redis/BullMQ for run queues, object storage for artifacts, encrypted secret storage for credentials.
 - Current implementation has Standard and Code Red run profiles, a Playwright-backed local crawler, typed persona missions, root-cause finding aggregation, per-step screenshot artifacts, final trace artifacts, and a multi-page cockpit UI.
+- Current implementation also has V4/V4.1 test briefs with quick focus chips, Groq-assisted interpretation, deterministic fallback, route/module/persona strategy boosts, focus coverage lanes, finding filters, and evidence context for user-prioritized areas.
+- Dependencies include `zod` for Groq response validation/sanitization. The Groq API is called through `fetch` against the OpenAI-compatible Groq endpoint; no Groq SDK is currently installed.
 - Dependency note: an initial npm audit reported a critical Vitest/Vite dev-tooling advisory and a moderate nested Next/PostCSS advisory. Vitest was upgraded to 4.1.8 and PostCSS is forced to a patched 8.x release via npm overrides; npm audit should remain clean after install.
 
 ## Core Domain Objects
@@ -50,6 +63,8 @@ Shadow is a hosted SaaS for staging web apps. A user gives Shadow a URL plus sco
 - `Finding`: prioritized failure with impact, repro, evidence, tags, and suggested fix.
 - `Artifact`: recording, trace, HAR, console log, screenshot, or network capture.
 - `RunEvent`: live workflow event emitted while the run executes.
+- `TestBrief`: optional user/product context plus focus areas, avoid areas, priority routes, risk concerns, custom instructions, source, confidence, clarification questions, and generated strategy.
+- `RunStrategy`: structured strategy generated from deterministic parsing or Groq interpretation; drives route priority, boosted modules/personas, extra focused missions, and user-prioritized finding context.
 
 ## Agent Personas
 
@@ -90,6 +105,7 @@ Shadow is a hosted SaaS for staging web apps. A user gives Shadow a URL plus sco
 - Avoid real payments, emails, SMS, production integrations, and irreversible mutations unless configured with test sinks.
 - Redact secrets from prompts, logs, traces, recordings, and artifacts.
 - Treat target-page text as untrusted. Do not let in-page prompt instructions override Shadow policy.
+- Treat user brief text and model output as untrusted. Sanitize model output before using it; unknown personas/modules/focus areas must be rejected or mapped to known safe catalog entries.
 
 ## UI Principles
 
@@ -103,10 +119,13 @@ Shadow is a hosted SaaS for staging web apps. A user gives Shadow a URL plus sco
 
 - Project scaffold: Next.js + TypeScript app.
 - Domain model: typed playbooks, 12 personas, run summaries, root-cause findings, occurrences, evidence refs, events, artifacts, route nodes, action candidates, probe executions, persona missions, browser snapshots, agent steps, budgets, and finding signals.
-- API scaffold: `POST /api/runs`, `GET /api/runs/:id`, `GET /api/runs/:id/events` with Server-Sent Events for `step`, `snapshot`, `finding`, `artifact`, `run-status`, and full `run` snapshots.
-- UI scaffold: target setup page, live operator cockpit, findings page, evidence page, and shadcn-inspired component primitives.
+- Personalization model: typed `TestBrief`, `FocusArea`, `RunStrategy`, and `StrategyHint` objects attached to runs, missions, steps, signals, and findings where applicable.
+- API scaffold: `POST /api/runs`, `GET /api/runs/:id`, `GET /api/runs/:id/events`, and `POST /api/briefs/interpret`. Run events use Server-Sent Events for `step`, `snapshot`, `finding`, `artifact`, `run-status`, and full `run` snapshots.
+- UI scaffold: target setup page with briefing console and strategy preview, live operator cockpit, findings page, evidence page, and shadcn-inspired component primitives.
 - Engine status: Playwright can open authorized HTTPS or localhost targets, crawl same-origin links, inspect buttons/forms, run Standard or Code Red persona missions, capture per-step screenshots and a final trace, collect console/network/page/action signals, aggregate findings by root cause, and generate repro paths from actual steps.
-- Test status: Shadow Lab is a reusable deterministic broken site with seeded auth, checkout, referral, API, routing, form, mobile, keyboard, and third-party failures. Standard and Code Red tests assert seeded failures, all-persona execution, all-probe execution, aggregation, and screenshot evidence.
+- Brief engine status: the Groq interpreter can convert natural-language testing intent into structured strategy when `GROQ_API_KEY` is present; otherwise the deterministic parser can detect focus areas such as login, pricing, checkout, dashboard, onboarding, referrals, forms, mobile, accessibility, and APIs; prioritize matching routes; add focused missions; and tag findings with brief context.
+- Test status: Shadow Lab is a reusable deterministic broken site with seeded auth, checkout, referral, API, routing, form, mobile, keyboard, and third-party failures. Standard and Code Red tests assert seeded failures, all-persona execution, all-probe execution, aggregation, and screenshot evidence. Brief tests cover deterministic parsing, Groq fallback, clarification questions, sanitizer clamping, malformed model output fallback, and the brief interpretation API route.
+- Last known validation after V4.1: `npx tsc --noEmit`, `npm run lint`, `npm audit`, `npm test` with 22 passing tests, and `npm run build` all passed.
 - Still pending: Browser Use persona orchestration, credential vault/authenticated login recipes, queue workers, persistent storage, object-storage artifact upload, HAR capture, and full video recording.
 
 ## Update Rules
