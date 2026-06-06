@@ -24,7 +24,7 @@ import {
   Users,
   Workflow
 } from "lucide-react";
-import { AppHeader } from "./AppHeader";
+import { ShadowAppShell } from "./ShadowAppShell";
 import { Badge, Card, CardHeader, Progress, ScrollArea, Skeleton, Tabs, Tooltip } from "./ui/primitives";
 import { useRunStream } from "./useRunStream";
 import { getPersonaName } from "@/lib/personas";
@@ -40,8 +40,7 @@ export function LiveRunClient({ runId }: { runId: string }) {
 
   if (error) {
     return (
-      <main className="app-shell">
-        <AppHeader backHref="/" eyebrow="Live run" />
+      <ShadowAppShell activeStep="run" eyebrow="Live run">
         <section className="empty-state">
           <AlertTriangle size={24} />
           <h2>Run not found</h2>
@@ -50,20 +49,19 @@ export function LiveRunClient({ runId }: { runId: string }) {
             Start a new run
           </Link>
         </section>
-      </main>
+      </ShadowAppShell>
     );
   }
 
   if (!run) {
     return (
-      <main className="app-shell">
-        <AppHeader backHref="/" eyebrow="Live run" runStatus="connecting" />
+      <ShadowAppShell activeStep="run" eyebrow="Live run" runStatus="connecting">
         <section className="empty-state">
           <Loader2 className="spin" size={24} />
           <h2>Connecting to backend stream</h2>
           <p>Shadow is opening the live event channel for this run.</p>
         </section>
-      </main>
+      </ShadowAppShell>
     );
   }
 
@@ -78,9 +76,7 @@ export function LiveRunClient({ runId }: { runId: string }) {
   );
 
   return (
-    <main className="app-shell live-page command-surface">
-      <AppHeader backHref="/" eyebrow={run.target.baseUrl} runStatus={`run ${run.status}`} />
-
+    <ShadowAppShell activeStep="run" className="live-page command-surface" eyebrow={run.target.baseUrl} runStatus={`run ${run.status}`} sidebar={{ run }}>
       <section className="cockpit-grid" aria-label="Live run cockpit">
         <div className="cockpit-main">
           <Card className="viewport-card">
@@ -248,7 +244,7 @@ export function LiveRunClient({ runId }: { runId: string }) {
           </ScrollArea>
         </Card>
       </section>
-    </main>
+    </ShadowAppShell>
   );
 }
 
